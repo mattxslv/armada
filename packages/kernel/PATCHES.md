@@ -36,6 +36,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0068a-drm-msm-dpu-drop-the-SM8750-DSPP-gamma-block.patch`
   source: armada
   upstream: local
+- `patches/0068b-drm-msm-drop-the-CTM-modeset-hack-from-msm_atomic_check.patch`
+  source: https://lore.kernel.org/r/20261224-dpu-no-resource-swap-v3-v5-4-986dfb46f037@softbase.tech
+  upstream: https://lore.kernel.org/r/20261224-dpu-no-resource-swap-v3-v5-4-986dfb46f037@softbase.tech
+  notes: Patch 4 of the v5 series "drm/msm: fix CTL/LM swap on color management changes", taken alone; 0068 already carries what patches 1 to 3 do. Once the series is merged, drop this patch and those parts of 0068.
 - `patches/0069-dt-bindings-display-msm-dpu-lutdma-reg.patch`
   source: armada
   upstream: local
