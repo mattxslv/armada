@@ -11,6 +11,8 @@ import type { Config, ControllerConfig, GyroOrientation } from "../types";
 
 const saveGyro = createConfigMutation("gyro", async (gyro) => ({ ...gyro, enabled: await applyGyroEnabled(gyro.enabled) }), { optimistic: false, read: getControllerConfig });
 const saveGyroOrientation = createConfigMutation("gyro", async (gyro) => ({ ...gyro, orientation: await applyGyroOrientation(gyro.orientation) }), { optimistic: false, read: getControllerConfig });
+// InputPlumber's Xbox targets carry no IMU or paddle inputs.
+const LIMITED_TYPES = new Set(["xbox-series", "xb360"]);
 const saveControllerType = createConfigMutation("controllerType", applyControllerType, { read: getControllerConfig });
 
 export function Controller({ config, setConfig }: {
@@ -55,6 +57,7 @@ export function Controller({ config, setConfig }: {
           options={(config.controllerTypes || []).map((option) => ({ ...option, label: translateLabel(option.label) }))}
           onChange={setControllerType}
         />
+        {config.gyro.supported && LIMITED_TYPES.has(config.controllerType) ? <SectionDescription>{t("controller.emulationLimited")}</SectionDescription> : null}
         <ButtonRow layout="below" onClick={startCalibration}>{t("calibration.start")}</ButtonRow>
         <ReadOnlyRow bottomSeparator="none" label={t("controller.lastCalibrated")} description={calibratedDate} />
       </PanelSection>

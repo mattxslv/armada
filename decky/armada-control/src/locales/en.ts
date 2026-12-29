@@ -339,6 +339,7 @@ export const en = {
   "profiles.otherSettings": "Others",
   "controller.emulationTitle": "Controller Emulation",
   "controller.emulationDescription": "Defines how Steam recognizes the integrated controller.",
+  "controller.emulationLimited": "Gyro and back buttons are not passed to Steam in this mode. Choose Steam Deck to use them.",
   "controller.gyroTitle": "Gyroscope",
   "controller.calibrationTitle": "Calibration",
   "controller.lastCalibrated": "Last calibrated",

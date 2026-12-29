@@ -341,6 +341,7 @@ export const ptPT = {
   "profiles.otherSettings": "Outros",
   "controller.emulationTitle": "Emulação de comando",
   "controller.emulationDescription": "Define como a Steam reconhece o comando integrado.",
+  "controller.emulationLimited": "Neste modo, o giroscópio e os botões traseiros não são enviados para a Steam. Escolha Steam Deck para os utilizar.",
   "controller.gyroTitle": "Giroscópio",
   "controller.calibrationTitle": "Calibração",
   "controller.lastCalibrated": "Última calibração",

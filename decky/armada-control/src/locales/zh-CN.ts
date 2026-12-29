@@ -341,6 +341,7 @@ export const zhCN = {
   "profiles.otherSettings": "其他",
   "controller.emulationTitle": "控制器模拟",
   "controller.emulationDescription": "设置 Steam 如何识别内置控制器。",
+  "controller.emulationLimited": "此模式下陀螺仪和背键不会传递给 Steam。请选择 Steam Deck 以使用它们。",
   "controller.gyroTitle": "陀螺仪",
   "controller.calibrationTitle": "校准",
   "controller.lastCalibrated": "上次校准",
