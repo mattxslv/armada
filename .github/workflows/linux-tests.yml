@@ -11,11 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main, portal, fix/powerd-atomic-state, fix/perf-stale-override, fix/rgb-link-backlight-cap,
-              fix/rgb-config-recovery, fix/store-incomplete-download, fix/sleep-debug-root-writes,
-              fix/sleep-debug-bt-names, fix/fixups-safe-writes, fix/mtp-root-state, fix/steam-repair-keeps-beta,
-              fix/launch-signal-defaults, fix/fex-config-live-games, fix/add-to-steam-bytes, fix/decky-root-writes,
-              fix/vulkan-thunk-drops-drm, fix/build-check-wpa-supplicant]
+        ref: [main, fix/launch-signal-defaults]
     steps:
       - uses: actions/checkout@v4
         with:
