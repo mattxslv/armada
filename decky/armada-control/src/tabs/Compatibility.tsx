@@ -862,7 +862,8 @@ function CompatibilitySettings({ config, setConfig, saveTweaksNow, tweaksRef, ga
             getGameResolution(appid, true),
           ]);
           if (!state) throw new Error("Steam compatibility settings are unavailable");
-          const selection = state.priority >= 250 && state.tool ? state.tool : FOLLOW_STEAM_COMPAT;
+          // Armada pins every Windows game to the default tool; that pin is not an explicit pick.
+          const selection = steamCompatSelection({}, state, gameDefaultTool(), toolInstalled);
           await persistSettings({ enabled: true, steamCompatTool: selection, steamResolution: nativeResolution });
           setCurrentTool(selection);
           setResolution(nativeResolution);
