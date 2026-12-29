@@ -92,9 +92,10 @@ STEPS = {"retroarch": retroarch}
 _seed_lock = threading.Lock()
 
 
-def _seed_templates(files, dest_parts, overwrite=False):
+def _seed_templates(files, dest_parts, overwrite=False, pristine=None):
     """Write {name: bytes} under the user's home, leaving present files alone.
-    With overwrite, existing files are kept as .bak and replaced."""
+    With overwrite, existing user-edited files are kept as .bak and replaced."""
+    pristine = pristine or {}
     # The staged names are fixed, so two seeds of one folder must not overlap.
     with _seed_lock:
         dir_fd = userfs.open_user_path(list(dest_parts), create=True)
@@ -110,10 +111,15 @@ def _seed_templates(files, dest_parts, overwrite=False):
                 present = info is not None
                 if present and not overwrite:
                     continue
+                # An unmodified template (this one, or a sibling app's for the same file) is not
+                # worth a backup, and backing it up would replace the user's real one.
+                current = _read_regular_at(dir_fd, name) if present else None
+                if current == files[name]:
+                    continue
                 staged = "." + name + ".armada-tmp"
                 with userfs.create_file(dir_fd, staged) as fh:
                     fh.write(files[name])
-                if not present:
+                if not present or current in pristine.get(name, ()):
                     userfs.rename(dir_fd, staged, dir_fd, name)
                     continue
                 # The live file is never absent: swap in the staged template and
@@ -133,6 +139,32 @@ def _seed_templates(files, dest_parts, overwrite=False):
             os.close(dir_fd)
 
 
+def _read_regular_at(dir_fd, name, limit=8 << 20):
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            return None
+        return fh.read(limit)
+
+
+def _pristine_templates(dest, names):
+    # Every shipped template written to the same file, e.g. Azahar and Azahar RF.
+    pristine = {}
+    for other_folder, other_dest, other_names in TEMPLATES.values():
+        if other_dest != dest:
+            continue
+        for name in set(names) & set(other_names):
+            path = plugin_dir() / "templates" / other_folder / name
+            try:
+                pristine.setdefault(name, set()).add(path.read_bytes())
+            except OSError:
+                pass
+    return pristine
+
+
 def seed_config(app_id, overwrite=False):
     """Apply the app's templates under the user's home; False when it has none.
     Every file is read before any is written, so a missing one never leaves a
@@ -141,7 +173,7 @@ def seed_config(app_id, overwrite=False):
         return False
     folder, dest, names = TEMPLATES[app_id]
     files = {name: (plugin_dir() / "templates" / folder / name).read_bytes() for name in names}
-    _seed_templates(files, dest, overwrite)
+    _seed_templates(files, dest, overwrite, _pristine_templates(dest, names) if overwrite else {})
     return True
 
 
