@@ -102,6 +102,8 @@ function CalibrationModal({ closeModal, onChanged }: {
 }) {
   const [state, setState] = useState<CalibrationState | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
+  // Kept apart from the polled controller state, which replaces it every 50 ms.
+  const [error, setError] = useState<string | null>(null);
   const sessionToken = useRef(`${Date.now()}-${Math.random()}`);
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -163,33 +165,36 @@ function CalibrationModal({ closeModal, onChanged }: {
     });
   const start = () =>
     exclusive(async () => {
+      setError(null);
       try {
         setState(await startCalibrationRecording());
         setPhase("recording");
       } catch (error) {
-        setState((current) => ({ ...(current || {}), supported: false, reason: String(error) } as CalibrationState));
+        setError(String(error));
       }
     });
   const save = () =>
     exclusive(async () => {
+      setError(null);
       try {
         const next = await saveCalibration();
         setState(next);
         onChanged?.(next);
         setPhase("idle");
       } catch (error) {
-        setState((current) => ({ ...(current || {}), supported: false, reason: String(error) } as CalibrationState));
+        setError(String(error));
         setPhase("idle");
       }
     });
   const reset = () =>
     exclusive(async () => {
+      setError(null);
       try {
         const next = await resetCalibration();
         setState(next);
         onChanged?.(next);
       } catch (error) {
-        setState((current) => ({ ...(current || {}), supported: false, reason: String(error) } as CalibrationState));
+        setError(String(error));
       }
     });
 
@@ -213,7 +218,9 @@ function CalibrationModal({ closeModal, onChanged }: {
           <TriggerBar title={t("calibration.leftTrigger")} name="left_trigger" state={state} progress={progress?.left_trigger} />
           <TriggerBar title={t("calibration.rightTrigger")} name="right_trigger" state={state} progress={progress?.right_trigger} />
         </div>
-        <SupportingText className="armada-calibration-instructions">{instructions}</SupportingText>
+        {error
+          ? <div role="alert"><SupportingText className="armada-note-error">{t("calibration.error")}: {error}</SupportingText></div>
+          : <SupportingText className="armada-calibration-instructions">{instructions}</SupportingText>}
       </ArmadaDialogBody>
       <ArmadaDialogFooter>
         {!canApply ? (

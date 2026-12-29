@@ -126,6 +126,7 @@ export const ptBR = {
   "calibration.applying": "Aplicando...",
   "calibration.start": "Iniciar calibração",
   "calibration.resetDefaults": "Restaurar padrões",
+  "calibration.error": "A calibração falhou",
   "compatibility.invalidCoreEntry": "Entrada inválida: {value}",
   "compatibility.invalidCoreRange": "Intervalo inválido: {value}",
   "compatibility.cpuNotFound": "CPU não encontrada: {value}",
