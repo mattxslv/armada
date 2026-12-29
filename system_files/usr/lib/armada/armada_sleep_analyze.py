@@ -185,12 +185,13 @@ def parse_summary_lines(lines):
             continue
         if not line.startswith('  '):
             break
+        if line.startswith('  Unavailable residency: '):
+            unavailable = [x.strip() for x in line.split(':', 1)[1].split(',')]
+            continue
         match = re.match(r'^  (\S+)\s+(\S+)\s+(\S+)\s+(\S+)$', line)
         if match and match[1] != 'Subsystem':
             residency[match[1]] = {'count_delta': number(match[2]), 'sleep_seconds': number(match[3]),
                                    'sleep_pct_of_window': number(match[4])}
-        if line.startswith('  Unavailable residency: '):
-            unavailable = [x.strip() for x in line.split(':', 1)[1].split(',')]
     for name in unavailable:
         residency[name] = {'count_delta': None, 'sleep_seconds': None, 'sleep_pct_of_window': None}
     result['residency'] = residency

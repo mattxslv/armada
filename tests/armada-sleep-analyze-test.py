@@ -362,6 +362,17 @@ class SleepAnalyzeTests(unittest.TestCase):
         self.assertFalse(comparison['mixed_configurations'])
         self.assertEqual(comparison['total_hours'], 2.0)
 
+    def test_two_unavailable_subsystems_are_not_a_residency_row(self):
+        summary = analyze.parse_summary_lines([
+            'Firmware sleep residency over the window:',
+            '  Subsystem  Count  Seconds  Percent',
+            '  cxsd  1  590.0  98.5',
+            '  Unavailable residency: adsp, cdsp',
+        ])
+        self.assertEqual(sorted(summary['residency']), ['adsp', 'cdsp', 'cxsd'])
+        self.assertIsNone(summary['residency']['adsp']['sleep_pct_of_window'])
+        self.assertEqual(summary['residency']['cxsd']['sleep_pct_of_window'], 98.5)
+
     def test_markdown_lists_only_reported_residency(self):
         sessions, _ = analyze.load_sessions([str(self.save(self.fixture().run()))])
         sessions[0]['residency']['unreported'] = {'sleep_pct_of_window': None}
