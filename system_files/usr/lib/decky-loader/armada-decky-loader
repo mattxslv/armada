@@ -9,7 +9,6 @@ Remove once every Steam Deck branch Armada follows ships the Vite UI.
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -99,18 +98,27 @@ def decide(ui, installed):
     return None
 
 
-def chown(path, uid, gid):
+def write_new(tmp, data, mode, uid, gid):
+    # The temporary name is in the user-owned ~/homebrew; create it fresh and never follow a link.
     try:
-        os.chown(path, uid, gid)
-    except PermissionError:
+        os.unlink(tmp)
+    except FileNotFoundError:
         pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fchmod(f.fileno(), mode)
+        try:
+            os.fchown(f.fileno(), uid, gid)
+        except PermissionError:
+            pass
 
 
 def replace_file(src, dest, mode, uid, gid):
     tmp = dest + ".armada-new"
-    shutil.copyfile(src, tmp)
-    os.chmod(tmp, mode)
-    chown(tmp, uid, gid)
+    with open(src, "rb") as f:
+        write_new(tmp, f.read(), mode, uid, gid)
     os.replace(tmp, dest)
 
 
@@ -125,9 +133,7 @@ def set_branch(branch, uid, gid):
     settings["branch"] = branch
     os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
     tmp = SETTINGS + ".armada-new"
-    with open(tmp, "w") as f:
-        json.dump(settings, f, indent=4)
-    chown(tmp, uid, gid)
+    write_new(tmp, json.dumps(settings, indent=4).encode(), 0o644, uid, gid)
     os.replace(tmp, SETTINGS)
 
 

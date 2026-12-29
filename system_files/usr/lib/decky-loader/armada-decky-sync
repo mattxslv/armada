@@ -5,6 +5,14 @@ user_name=armada
 homebrew="/var/home/${user_name}/homebrew"
 src=/usr/share/decky-plugins
 
+# ~/homebrew is user-owned and this runs as root: never follow links planted there.
+for path in "${homebrew}" "${homebrew}/services" "${homebrew}/plugins" "${homebrew}/settings"; do
+    if [[ -L "${path}" ]]; then
+        echo "armada-decky-sync: refusing symlinked ${path}" >&2
+        exit 1
+    fi
+done
+
 install -d -m 0755 "${homebrew}/services"
 install -d -m 0755 "${homebrew}/plugins"
 install -d -m 0755 "${homebrew}/settings"
@@ -46,7 +54,7 @@ if [[ -d "$src" ]]; then
     done
 fi
 
-chown "${user_name}:${user_name}" "${homebrew}"
+chown -h "${user_name}:${user_name}" "${homebrew}"
 chown -R "${user_name}:${user_name}" "${homebrew}/services"
 chown -R "${user_name}:${user_name}" "${homebrew}/plugins"
 [[ ! -d "${homebrew}/settings" ]] || chown -R "${user_name}:${user_name}" "${homebrew}/settings"

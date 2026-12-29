@@ -209,7 +209,36 @@ def commands():
         env.close()
 
 
+def planted_links():
+    env = Env()
+    try:
+        env.steam("vite")
+        sentinel = os.path.join(env.dir, "sentinel")
+        with open(sentinel, "w") as f:
+            f.write("untouched")
+        os.chmod(sentinel, 0o600)
+        os.makedirs(os.path.join(env.homebrew, "settings"))
+        links = (os.path.join(env.services, "PluginLoader.armada-new"),
+                 os.path.join(env.services, ".loader.version.armada-new"),
+                 os.path.join(env.homebrew, "settings", "loader.json.armada-new"))
+        try:
+            for link in links:
+                os.symlink(sentinel, link)
+        except OSError:
+            return
+        result = env.run("apply")
+        if result.returncode or env.installed() != "vite":
+            failures.append(f"planted links: exit {result.returncode}, loader {env.installed()}: {result.stderr}")
+        if open(sentinel).read() != "untouched" or os.stat(sentinel).st_mode & 0o777 != 0o600:
+            failures.append("apply wrote through a planted .armada-new link")
+        if any(os.path.lexists(link) for link in links):
+            failures.append("apply left a temporary file behind")
+    finally:
+        env.close()
+
+
 commands()
+planted_links()
 
 if failures:
     print("\n".join(f"FAIL: {f}" for f in failures), file=sys.stderr)

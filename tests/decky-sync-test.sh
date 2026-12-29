@@ -47,4 +47,22 @@ plugin_case store-always-image armada-store 0.9.0 0.2.0 bundled
 plugin_case emulation-missing-installed armada-emulation - 0.2.0 bundled
 plugin_case emulation-unreadable-installed armada-emulation '{' 0.2.0 bundled
 
+# A symlinked ~/homebrew (or subdirectory) must be refused, not chowned or written through.
+mkdir -p "$WORK/elsewhere"
+chmod 0700 "$WORK/elsewhere"
+for link in homebrew homebrew/plugins; do
+    rm -rf "$WORK/homebrew"
+    mkdir -p "$WORK/homebrew/services"
+    [[ "$link" == homebrew ]] && rm -rf "$WORK/homebrew"
+    ln -s "$WORK/elsewhere" "$WORK/$link"
+    if "$WORK/sync" 2>/dev/null; then
+        fail "sync followed a symlinked $link"
+    fi
+    [[ -z "$(ls -A "$WORK/elsewhere")" ]] || fail "sync wrote through a symlinked $link"
+    [[ "$(stat -c %a "$WORK/elsewhere")" == 700 ]] || fail "sync changed the mode of a symlinked $link target"
+    rm -f "$WORK/$link"
+done
+rm -rf "$WORK/homebrew"
+mkdir -p "$WORK/homebrew/services"
+
 printf 'decky sync tests passed\n'
