@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 
 const BACKLIGHT_ROOT: &str = "/sys/class/backlight";
 
-/// Read the selected display backlight as a percentage of its sysfs range.
+/// Read the selected display backlight as a percentage of its usable range.
 ///
 /// `ARMADA_PRIMARY_BACKLIGHT` selects the device on systems with multiple
-/// backlights. `ARMADA_BACKLIGHT_ROOT` allows the sysfs root to be overridden
+/// backlights. `ARMADA_BACKLIGHT_MAX` is the fraction of the raw range Steam's
+/// brightness slider reaches on panels whose light stops rising early.
+/// `ARMADA_BACKLIGHT_ROOT` allows the sysfs root to be overridden
 /// for development with a fixture; production defaults to `/sys/class/backlight`.
 pub(crate) fn screen_brightness_percent() -> Result<u8> {
     let root: PathBuf = env::var_os("ARMADA_BACKLIGHT_ROOT")
@@ -24,9 +26,23 @@ pub(crate) fn screen_brightness_percent() -> Result<u8> {
         bail!("backlight maximum brightness is zero");
     }
 
-    // Round to the nearest whole percent and clamp any out-of-range driver value.
+    let usable: u32 = usable_maximum(maximum, env::var("ARMADA_BACKLIGHT_MAX").ok().as_deref());
+    Ok(percent_of(brightness, usable))
+}
+
+/// The raw value steam-backlight-value writes for a full slider: floor(max * fraction).
+fn usable_maximum(maximum: u32, fraction: Option<&str>) -> u32 {
+    let fraction: f64 = fraction
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value > 0.0 && *value <= 1.0)
+        .unwrap_or(1.0);
+    ((f64::from(maximum) * fraction).floor() as u32).max(1)
+}
+
+/// Round to the nearest whole percent and clamp any out-of-range driver value.
+fn percent_of(brightness: u32, maximum: u32) -> u8 {
     let percent: u64 = (u64::from(brightness) * 100 + u64::from(maximum) / 2) / u64::from(maximum);
-    Ok(percent.min(100) as u8)
+    percent.min(100) as u8
 }
 
 /// Scale the configured RGB brightness ceiling by screen brightness.
@@ -75,4 +91,41 @@ fn read_value(path: &Path) -> Result<u32> {
         .trim()
         .parse::<u32>()
         .with_context(|| format!("parse backlight value from {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_slider_on_a_capped_panel_is_full_brightness() {
+        // Odin 3 Portal: max_brightness 4095, ARMADA_BACKLIGHT_MAX=0.84.
+        let usable: u32 = usable_maximum(4095, Some("0.84"));
+        assert_eq!(usable, 3439);
+        assert_eq!(percent_of(3439, usable), 100);
+        assert_eq!(linked_brightness(percent_of(3439, usable), 50), 50);
+        assert_eq!(percent_of(1720, usable), 50);
+    }
+
+    #[test]
+    fn missing_or_invalid_cap_uses_the_raw_range() {
+        for value in [
+            None,
+            Some(""),
+            Some("abc"),
+            Some("0"),
+            Some("-0.5"),
+            Some("1.5"),
+            Some("NaN"),
+        ] {
+            assert_eq!(usable_maximum(4095, value), 4095, "{value:?}");
+        }
+        assert_eq!(usable_maximum(4095, Some("1")), 4095);
+        assert_eq!(usable_maximum(1, Some("0.1")), 1);
+    }
+
+    #[test]
+    fn values_above_the_usable_range_clamp_to_full() {
+        assert_eq!(percent_of(4095, usable_maximum(4095, Some("0.84"))), 100);
+    }
 }
