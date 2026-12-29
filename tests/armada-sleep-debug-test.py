@@ -30,7 +30,7 @@ class SleepDebugTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         for key in ('SYS', 'PROC', 'RUN', 'STATE'):
             p = self.root / key.lower()
-            p.mkdir()
+            p.mkdir(mode=0o700)
             self.enterContext(patch.object(debug, key, p))
         self.write(debug.PROC / 'sys/kernel/random/boot_id', 'boot-one')
         self.write(debug.SYS / 'power/suspend_stats/success', '0')

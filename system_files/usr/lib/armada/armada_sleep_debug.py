@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import re
 import signal
-import stat
+from stat import S_ISDIR
 import subprocess
 import sys
 import tempfile
@@ -251,11 +251,13 @@ def load(path):
 
 def check_state_dir():
     # The default state directory is under world-writable /var/tmp; refuse one someone else made.
+    STATE.parent.mkdir(parents=True, exist_ok=True)
     try:
-        st = os.lstat(STATE)
-    except FileNotFoundError:
-        return
-    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o022:
+        os.mkdir(STATE, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(STATE)
+    if not S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o022:
         raise RuntimeError(f'{STATE} is not a private directory owned by this user')
 
 
