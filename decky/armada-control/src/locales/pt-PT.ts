@@ -128,6 +128,7 @@ export const ptPT = {
   "calibration.applying": "A aplicar...",
   "calibration.start": "Iniciar calibração",
   "calibration.resetDefaults": "Restaurar predefinições",
+  "calibration.error": "A calibração falhou",
   "compatibility.invalidCoreEntry": "Entrada inválida: {value}",
   "compatibility.invalidCoreRange": "Intervalo inválido: {value}",
   "compatibility.cpuNotFound": "CPU não encontrada: {value}",

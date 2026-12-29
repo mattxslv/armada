@@ -126,6 +126,7 @@ export const en = {
   "calibration.applying": "Applying...",
   "calibration.start": "Start Calibration",
   "calibration.resetDefaults": "Reset to Defaults",
+  "calibration.error": "Calibration failed",
   "compatibility.invalidCoreEntry": "Invalid entry: {value}",
   "compatibility.invalidCoreRange": "Invalid range: {value}",
   "compatibility.cpuNotFound": "No such CPU: {value}",

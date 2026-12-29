@@ -128,6 +128,7 @@ export const zhCN = {
   "calibration.applying": "正在应用...",
   "calibration.start": "开始校准",
   "calibration.resetDefaults": "恢复默认校准",
+  "calibration.error": "校准失败",
   "compatibility.invalidCoreEntry": "无效项目：{value}",
   "compatibility.invalidCoreRange": "无效范围：{value}",
   "compatibility.cpuNotFound": "不存在 CPU {value}",
