@@ -4,7 +4,8 @@ set -euo pipefail
 
 [[ "${1:-}" != -ui ]] || shift
 file=$(realpath -e -- "$1")
-url=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$file")
+# Encode the raw bytes: names from archives need not be valid UTF-8.
+url=$(python3 -c 'import os, sys, urllib.parse; print(urllib.parse.quote(os.fsencode(sys.argv[1]), safe=""))' "$file")
 # Steam ignores the link unless this file is new.
 touch /tmp/addnonsteamgamefile
 exec /usr/bin/steam "steam://addnonsteamgame/$url"

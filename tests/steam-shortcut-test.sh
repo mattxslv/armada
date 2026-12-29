@@ -55,6 +55,9 @@ touch "$TEST_ROOT/My Game & Co.AppImage"
 got="$(cd "$TEST_ROOT" && bash add -ui 'My Game & Co.AppImage')"
 expected="steam://addnonsteamgame/${TEST_ROOT//\//%2F}%2FMy%20Game%20%26%20Co.AppImage"
 [[ "$got" == "$expected" && -e "$TEST_ROOT/addnonsteamgamefile" ]] || fail "unexpected Add to Steam link: $got"
+touch "$TEST_ROOT/"$'Game\xfc.exe'
+got="$(cd "$TEST_ROOT" && bash add $'Game\xfc.exe')"
+[[ "$got" == "steam://addnonsteamgame/${TEST_ROOT//\//%2F}%2FGame%FC.exe" ]] || fail "non-UTF-8 name not encoded: $got"
 
 # Advertising the scheme does not make Steam the default; the association does.
 grep -qx 'x-scheme-handler/steam=steam.desktop' "$MIMEAPPS" \
