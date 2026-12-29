@@ -196,6 +196,13 @@ class FanProfilesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "save and delete"):
             fan_curves.save_all({"custom": self.curve()}, ["custom"])
 
+    def test_percent_in_a_curve_label_round_trips(self):
+        state = fan_curves.save_all({"quiet_50": self.curve(label="Quiet 50%")})
+        self.assertEqual(state["fanCurves"]["quiet_50"]["label"], "Quiet 50%")
+        self.assertEqual(fan_curves.get_state()["fanCurves"]["quiet_50"]["label"], "Quiet 50%")
+        daemon = self.daemon()
+        self.assertIn("quiet_50", daemon.fan_curves)
+
     def test_normalized_curve_assignments_still_block_deletion(self):
         fan_curves.save_all({"custom": self.curve(label="Custom")})
         self.user.write_text(self.user.read_text() + "\n[profile.eco]\nfan_curve= CuStOm \n")

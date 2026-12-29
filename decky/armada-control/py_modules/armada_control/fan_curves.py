@@ -208,7 +208,11 @@ def render_all(fan_curves, deleted=None):
             **read_fan_settings(factory, section, settings),
         }
         for key in ("label", "curve", *FAN_DEFAULTS):
-            set_or_clear(parser, section, key, curve[key], curve[key] != baseline[key])
+            value = curve[key]
+            if key == "label" and isinstance(value, str):
+                # The interpolating parsers here and in armada-powerd read %% back as %.
+                value = value.replace("%", "%%")
+            set_or_clear(parser, section, key, value, curve[key] != baseline[key])
         if parser.has_section(section) and not parser.options(section):
             parser.remove_section(section)
 
