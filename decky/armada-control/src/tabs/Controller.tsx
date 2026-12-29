@@ -34,7 +34,9 @@ export function Controller({ config, setConfig }: {
   };
   const setGyroEnabled = (enabled: boolean) => updateGyro({ ...config.gyro, enabled }, saveGyro);
   const setGyroOrientation = (orientation: GyroOrientation) => updateGyro({ ...config.gyro, orientation }, saveGyroOrientation);
-  const setControllerType = (value: string) => saveControllerType(config, setConfig, value);
+  const setControllerType = (value: string) => saveControllerType(config, setConfig, value, (error) => {
+    toaster.toast({ title: t("controller.emulationError"), body: String(error) });
+  });
   const calibratedAt = config.calibratedAt ? new Date(config.calibratedAt) : null;
   const calibratedDate = calibratedAt && Number.isFinite(calibratedAt.getTime())
     ? new Intl.DateTimeFormat(getCurrentLocale(), { dateStyle: "medium" }).format(calibratedAt)
