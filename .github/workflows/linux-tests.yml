@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main, portal]
+        ref: [main, fix/reset-keeps-user-backup, tmp/reset-test-old]
     steps:
       - uses: actions/checkout@v4
         with:
