@@ -171,7 +171,10 @@ export function FanCurveGraph({ points, onChange, currentTemp, disabled = false 
     const upperBound = index < points.length - 1 ? points[index + 1].temp - 1 : TEMP_MAX;
     const moved = clamp(current.temp + deltaTemp, Math.max(TEMP_MIN, lowerBound), Math.min(TEMP_MAX, upperBound));
     const nextTemp = (deltaTemp > 0 && moved > current.temp) || (deltaTemp < 0 && moved < current.temp) ? moved : current.temp;
-    const nextPwm = clamp(current.pwm + deltaPwm, PWM_MIN, PWM_MAX);
+    // Points sharing a temperature (hand-written curves) sort by PWM, so they must not cross either.
+    const pwmFloor = index > 0 && points[index - 1].temp === nextTemp ? points[index - 1].pwm : PWM_MIN;
+    const pwmCeiling = index < points.length - 1 && points[index + 1].temp === nextTemp ? points[index + 1].pwm : PWM_MAX;
+    const nextPwm = clamp(current.pwm + deltaPwm, Math.max(PWM_MIN, pwmFloor), Math.min(PWM_MAX, pwmCeiling));
     if (nextTemp === current.temp && nextPwm === current.pwm) return;
     onChange(points.map((point, i) => (i === index ? { temp: nextTemp, pwm: nextPwm } : point)));
   };
