@@ -1513,8 +1513,10 @@ real_auto_hdr = manager.auto_hdr
 try:
     manager.arm_pidfd = lambda _pid: False
     manager.auto_hdr = untracked_auto_hdr
+    ap.write_state({"global": {}, "override": {"appid": "999", "pid": untracked_child.pid, "nice": -5}})
     check("untracked launch still returns applied",
           manager.game_launched("620", untracked_child.pid) == {"applied": True})
+    check("untracked launch drops the previous game's override", "override" not in ap.read_state())
     check("untracked launch does not enable auto hdr", not untracked_auto_hdr.apply.called)
     check("untracked launch leaves disabled auto hdr alone", not untracked_auto_hdr.clear.called)
 finally:

@@ -1022,11 +1022,13 @@ class PerfManager:
                 state["autoHdr"] = True
             armada_perf.write_state(state)
         else:
+            # arm_pidfd already dropped the previous game's watcher, so its override
+            # would never be cleared; fall back to the global settings.
             old = state.get("override")
             if (self.auto_hdr.active is not False
                     or isinstance(old, dict) and old.get("autoHdr") is True):
                 self.auto_hdr.clear()
-                self.refresh()
+            self.refresh()
         return {"applied": True}
 
     def reapply(self):
