@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import stat
 import sys
 import time
 
@@ -41,6 +42,18 @@ def read_text(path, limit=64 << 20):
         return None
 
 
+def read_regular(path, limit):
+    # Never follow a link or block on a FIFO planted in the user-owned services directory.
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return None
+        return f.read(limit)
+
+
 def steam_ui():
     """Classify the installed Steam UI; None when the signals are missing or disagree."""
     index = read_text(os.path.join(STEAMUI, "index.html"))
@@ -68,18 +81,12 @@ def parse_version(text):
 class Loader:
     def __init__(self, root):
         self.path = os.path.join(root, "PluginLoader")
-        version = os.path.join(root, ".loader.version")
-        self.tag = "" if os.path.islink(version) else (read_text(version, 4096) or "").strip()
+        self.tag = (read_regular(os.path.join(root, ".loader.version"), 4096) or b"").decode("utf-8", "replace").strip()
         self.version = parse_version(self.tag)
         self.ui = None if self.version is None else VITE if self.version[0] >= VITE_UI_MIN_MAJOR else WEBPACK
         self.exists = os.path.isfile(self.path) and not os.path.islink(self.path)
-        self.aarch64 = False
-        try:
-            with open(self.path, "rb") as f:
-                header = f.read(19)
-            self.aarch64 = len(header) == 19 and header[18] == ELF_MACHINE_AARCH64
-        except OSError:
-            pass
+        header = read_regular(self.path, 19) or b""
+        self.aarch64 = len(header) == 19 and header[18] == ELF_MACHINE_AARCH64
 
 
 def decide(ui, installed):
@@ -129,7 +136,7 @@ def set_branch(branch, uid, gid):
             settings = json.load(f)
         if not isinstance(settings, dict):
             settings = {}
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         settings = {}
     settings["branch"] = branch
     os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
@@ -186,7 +193,8 @@ def install(ui):
         os.makedirs(SERVICES, exist_ok=True)
         os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
         for directory in (SERVICES, os.path.dirname(SETTINGS)):
-            if not private_dir(directory, st.st_uid):
+            # The writer must own them: a partial install would never be repaired.
+            if not private_dir(directory, st.st_uid) or os.lstat(directory).st_uid != os.geteuid():
                 raise RuntimeError(f"{directory} is not a plain directory owned by the user")
         replace_file(source.path, LOADER, 0o755, st.st_uid, st.st_gid)
         replace_file(os.path.join(BUNDLED, ui, ".loader.version"), LOADER_VERSION, 0o644, st.st_uid, st.st_gid)
