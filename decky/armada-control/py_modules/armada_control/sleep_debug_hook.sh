@@ -37,22 +37,30 @@ case "${1:-}" in
             echo 'report_incomplete=collector failed; partial output retained' >>"$report"
         [[ -s $report ]] || exit 1
         owner=${ARMADA_SESSION_USER:-armada}
+        # The report directory is in the user's home; as root, mkdir, chown and install would
+        # follow links planted there. Do every write in it as the user.
+        as_owner() {
+            if (( EUID == 0 )); then
+                runuser -u "$owner" -- "$@"
+            else
+                "$@"
+            fi
+        }
         parent=$(dirname -- "$report_dir")
         if [[ ! -d $parent ]]; then
-            install -d -o "$owner" -g "$owner" -m 0755 -- "$parent" || exit 1
+            as_owner install -d -m 0755 -- "$parent" || exit 1
         fi
-        mkdir -p -- "$report_dir" || exit 1
-        chown "$owner:$owner" "$report_dir" || exit 1
+        as_owner mkdir -p -m 0700 -- "$report_dir" || exit 1
         timestamp=$(date +%Y%m%d-%H%M%S)
         dest=$report_dir/armada-sleep-debug-auto-$timestamp-$cycle.txt
-        install -o "$owner" -g "$owner" -m 0600 "$report" "$dest" || exit 1
+        as_owner sh -c 'umask 077 && cat >"$1"' sh "$dest" <"$report" || exit 1
         touch "$run_dir/$cycle/exported"
         mapfile -t old_reports < <(
             find "$report_dir" -maxdepth 1 -type f -name 'armada-sleep-debug-auto-*.txt' -printf '%f\n' |
                 sort -r | tail -n +11
         )
         for old_report in "${old_reports[@]}"; do
-            rm -f -- "$report_dir/$old_report"
+            as_owner rm -f -- "$report_dir/$old_report"
         done
         ;;
     *) exit 2 ;;

@@ -607,6 +607,9 @@ def cycle_path(cycle):
     return RUN / cycle
 
 
+DEBUG_SETTINGS = ('pm_debug_messages', 'pm_print_times')
+
+
 def debug_settings(enable=False):
     path = STATE / 'debug-settings.json'
     boot = read(PROC / 'sys/kernel/random/boot_id')
@@ -614,6 +617,9 @@ def debug_settings(enable=False):
     if not enable:
         if saved and saved['boot_id'] == boot:
             for name, value in saved['values'].items():
+                # The state directory is under world-writable /var/tmp; never let it pick a path.
+                if name not in DEBUG_SETTINGS or not re.fullmatch(r'[01]', str(value).strip()):
+                    continue
                 try:
                     (SYS / 'power' / name).write_text(value)
                 except OSError:
@@ -621,9 +627,9 @@ def debug_settings(enable=False):
         path.unlink(missing_ok=True)
         return
     if not saved or saved['boot_id'] != boot:
-        values = {name: read(SYS / 'power' / name) for name in ('pm_debug_messages', 'pm_print_times')}
+        values = {name: read(SYS / 'power' / name) for name in DEBUG_SETTINGS}
         save(path, {'boot_id': boot, 'values': {k: v for k, v in values.items() if v is not None}})
-    for name in ('pm_debug_messages', 'pm_print_times'):
+    for name in DEBUG_SETTINGS:
         try:
             (SYS / 'power' / name).write_text('1')
         except OSError:

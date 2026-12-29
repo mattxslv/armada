@@ -685,6 +685,26 @@ with patch.object(Path, 'mkdir', mkdir), patch.object(d, 'trace_remove', shutil.
         self.assertEqual(debug.read(debug.SYS / 'power/pm_debug_messages'), '1')
         self.assertEqual(debug.read(debug.SYS / 'power/pm_print_times'), '0')
 
+    def test_restore_ignores_planted_setting_names(self):
+        outside = self.root / 'outside'
+        self.write(outside, 'original')
+        self.write(debug.SYS / 'power/pm_print_times', '1')
+        boot = debug.read(debug.PROC / 'sys/kernel/random/boot_id')
+        debug.save(debug.STATE / 'debug-settings.json', {'boot_id': boot, 'values': {
+            str(outside): 'owned', '../outside': 'owned', 'pm_print_times': '0', 'pm_debug_messages': 'x'}})
+        debug.debug_settings()
+        self.assertEqual(outside.read_text(), 'original')
+        self.assertEqual(debug.read(debug.SYS / 'power/pm_print_times'), '0')
+        self.assertNotEqual(debug.read(debug.SYS / 'power/pm_debug_messages'), 'x')
+
+    def test_report_export_runs_as_the_session_user(self):
+        hook = HOOK.read_text()
+        export = hook[hook.index('collect-report)'):]
+        self.assertNotIn('chown', export)
+        self.assertIn('runuser -u "$owner"', export)
+        for write in ('as_owner mkdir', 'as_owner sh -c', 'as_owner rm -f'):
+            self.assertIn(write, export)
+
     def test_attempt_path_cannot_escape_state_directory(self):
         with self.assertRaises(ValueError):
             debug.cycle_path('../../etc')
