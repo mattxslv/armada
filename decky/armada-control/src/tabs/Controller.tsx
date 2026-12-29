@@ -59,7 +59,7 @@ export function Controller({ config, setConfig }: {
           options={(config.controllerTypes || []).map((option) => ({ ...option, label: translateLabel(option.label) }))}
           onChange={setControllerType}
         />
-        {config.gyro.supported && LIMITED_TYPES.has(config.controllerType) ? <SectionDescription>{t("controller.emulationLimited")}</SectionDescription> : null}
+        {config.gyro.supported && LIMITED_TYPES.has(config.controllerType) && (config.controllerTypes || []).some((option) => option.data === "deck-uhid") ? <SectionDescription>{t("controller.emulationLimited")}</SectionDescription> : null}
         <ButtonRow layout="below" onClick={startCalibration}>{t("calibration.start")}</ButtonRow>
         <ReadOnlyRow bottomSeparator="none" label={t("controller.lastCalibrated")} description={calibratedDate} />
       </PanelSection>
