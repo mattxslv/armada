@@ -189,6 +189,14 @@ install=(podman_attach --no-term timeout 600 pm install -g /data/steam_app/base.
 [[ "$(hooks extract_app_id "$tmp/single/game.apk" 2>/dev/null)" == org.example.app ]]
 [[ "$(hooks extract_app_hash 2>/dev/null)" != one-apk ]]
 [[ "$(hooks extract_app_hash "$tmp/single/game.apk" 2>/dev/null)" == one-apk ]]
+# A split set keeps the hash it had before this change, and keeps it when the game moves.
+split_hash="$(hooks extract_app_hash 2>/dev/null)"
+[[ "$split_hash" == "$(sha256sum "$tmp/app/base.apk" "$tmp/app/config.apk" | sha256sum | awk '{print $1}')" ]]
+[[ "$(hooks extract_app_hash 2>/dev/null)" == "$split_hash" ]]
+cp -a "$tmp/app" "$tmp/moved"
+[[ "$(APK_DIR="$tmp/moved" hooks extract_app_hash 2>/dev/null)" == "$split_hash" ]]
+printf changed >>"$tmp/moved/config.apk"
+[[ "$(APK_DIR="$tmp/moved" hooks extract_app_hash 2>/dev/null)" != "$split_hash" ]]
 printf 'base.apk\nmissing.apk\n' >"$tmp/app/.armada-apks"
 ! hooks "${install[@]}" >/dev/null 2>&1
 
