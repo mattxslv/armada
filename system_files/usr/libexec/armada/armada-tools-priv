@@ -6,6 +6,7 @@ import sys
 
 sys.path.insert(0, "/usr/lib/armada")
 import armada_os
+import armada_ssh_guard
 
 
 def export_steam():
@@ -48,6 +49,8 @@ def request(arguments):
         return armada_os.select_channel(action.removeprefix("channel-"))
     if action not in {"get-ssh", "enable-ssh", "disable-ssh"}:
         raise ValueError("Unsupported Armada Tools request")
+    if action == "enable-ssh":
+        armada_ssh_guard.ensure_ssh_allowed()
     if action != "get-ssh":
         armada_os.command(["/usr/bin/systemctl", action.removesuffix("-ssh"), "--now", "sshd"], timeout=30)
     result = subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", "sshd"],

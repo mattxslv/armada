@@ -18,6 +18,7 @@ sys.path.insert(0, "/usr/lib/armada")
 import armada_auto_hdr
 import armada_game_tweaks
 import armada_perf
+import armada_ssh_guard
 
 SOCKET = Path("/run/armada/control.sock")
 SESSION_SOCKET = Path(armada_perf.SESSION_SOCKET)
@@ -441,6 +442,8 @@ def action_get_controller_type(request):
 
 def action_set_ssh_enabled(request):
     enabled = bool(request.get("enabled"))
+    if enabled:
+        armada_ssh_guard.ensure_ssh_allowed()
     action = "enable" if enabled else "disable"
     run(["/usr/bin/systemctl", action, "--now", "sshd"], timeout=30)
     return {"enabled": ssh_enabled()}
