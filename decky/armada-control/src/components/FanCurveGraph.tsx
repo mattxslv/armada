@@ -165,9 +165,12 @@ export function FanCurveGraph({ points, onChange, currentTemp, disabled = false 
     if (disabled || !points.length) return;
     const index = clamp(controllerIndex, 0, points.length - 1);
     const current = points[index];
-    const lowerBound = index > 0 ? points[index - 1].temp : TEMP_MIN;
-    const upperBound = index < points.length - 1 ? points[index + 1].temp : TEMP_MAX;
-    const nextTemp = clamp(current.temp + deltaTemp, Math.max(TEMP_MIN, lowerBound), Math.min(TEMP_MAX, upperBound));
+    // Stay 1 degree from each neighbour: equal temperatures re-sort the points and the
+    // selected index would then move a different point.
+    const lowerBound = index > 0 ? points[index - 1].temp + 1 : TEMP_MIN;
+    const upperBound = index < points.length - 1 ? points[index + 1].temp - 1 : TEMP_MAX;
+    const moved = clamp(current.temp + deltaTemp, Math.max(TEMP_MIN, lowerBound), Math.min(TEMP_MAX, upperBound));
+    const nextTemp = (deltaTemp > 0 && moved > current.temp) || (deltaTemp < 0 && moved < current.temp) ? moved : current.temp;
     const nextPwm = clamp(current.pwm + deltaPwm, PWM_MIN, PWM_MAX);
     if (nextTemp === current.temp && nextPwm === current.pwm) return;
     onChange(points.map((point, i) => (i === index ? { temp: nextTemp, pwm: nextPwm } : point)));
