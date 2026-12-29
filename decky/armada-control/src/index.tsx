@@ -15,7 +15,6 @@ import {
 } from "./lib/steamCompat";
 import { factoryDefaultTransition } from "./lib/protonPolicy";
 import { registerSteamProfileLocalization } from "./lib/steamProfileLocalization";
-import { registerLockWatcher } from "./lib/lockWatcher";
 import { registerLowPowerDownloadEntry } from "./lib/lowPowerDownloads";
 import { registerCommunityLayouts } from "./lib/communityLayouts";
 import { registerGameSettingsShortcut } from "./lib/gameSettingsShortcut";
@@ -24,7 +23,6 @@ import { runGameSettingsMutation } from "./lib/gameSettingsQueue";
 export default definePlugin(() => {
   let unregisterLibraryWatcher = () => {};
   const unregisterProfileLocalization = registerSteamProfileLocalization();
-  const unregisterLockWatcher = registerLockWatcher();
   const unregisterLowPowerDownloadEntry = registerLowPowerDownloadEntry();
   const unregisterCommunityLayouts = registerCommunityLayouts();
   const unregisterGameSettingsShortcut = registerGameSettingsShortcut();
@@ -124,7 +122,6 @@ export default definePlugin(() => {
       decky?.removeEventListener?.("loader/import_plugin", onPluginLoaded);
       unregisterLibraryWatcher();
       unregisterProfileLocalization();
-      unregisterLockWatcher();
       unregisterLowPowerDownloadEntry();
       unregisterCommunityLayouts();
       unregisterGameSettingsShortcut();
