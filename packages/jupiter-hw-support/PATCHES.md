@@ -12,5 +12,6 @@ to a commit, or `armada` if it's original; a URL source with no `notes` is verba
     removes `/dev/sd*` USB/UFS handling.
 - `patches/0002-armada-polkit-helper-safety.patch`
   source: armada
-  notes: Adds hostname validation before calling `hostnamectl`, and makes the
-    SSH helper target `sshd.service` explicitly.
+  notes: Adds hostname validation before calling `hostnamectl`, makes the
+    SSH helper target `sshd.service` explicitly, and refuses to enable SSH
+    while the default `armada` password is set (`armada_ssh_guard`).

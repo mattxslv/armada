@@ -31,7 +31,7 @@ def default_password_active(shadow=SHADOW, crypt=system_crypt):
             return False
         try:
             return crypt(DEFAULT_PASSWORD, stored) == stored
-        except OSError:
+        except (OSError, AttributeError, TypeError, ValueError):
             return False
     return False
 
