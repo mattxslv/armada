@@ -227,6 +227,8 @@ def _remove_conflicts(job, app):
         if entry.get("type") == "flatpak":
             installers.uninstall_flatpak(entry["ref"], job.cancel)
             catalog.invalidate_flatpak_cache()
+            # Only after the uninstall: a cancelled one keeps the Flatpak and its data together.
+            installers.adopt_flatpak_data(entry["ref"], entry.get("userData"))
         elif entry.get("type") == "appimage":
             installers.remove_appimage(entry, None)
             # The entry and the record are keyed by app id, so the replacement

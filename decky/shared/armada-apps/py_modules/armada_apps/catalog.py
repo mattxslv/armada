@@ -33,6 +33,8 @@ INSTALL_TYPES = ("flatpak", "appimage", "system", "deckyplugin", "compattool", "
 # Downloaded from a release feed and unpacked into a folder named after the app id.
 COMPONENT_TYPES = ("compattool", "turnip")
 CONFLICT_TYPES = ("flatpak", "appimage")
+# Flatpak points XDG_CONFIG_HOME and XDG_DATA_HOME into ~/.var/app/<ref>; the host app reads these.
+FLATPAK_USER_DIRS = {"config": (".config",), "data": (".local", "share")}
 # The fields each install type may carry. Anything else hides the entry: an
 # unknown field there could change what gets installed or removed.
 INSTALL_FIELDS = {
@@ -47,7 +49,7 @@ INSTALL_FIELDS = {
     "compattool": {"type", "releases", "asset", "checksum", "version", "path", "from"},
     "turnip": {"type", "releases", "asset", "checksum", "version", "path"},
 }
-CONFLICT_FIELDS = {"flatpak": {"type", "ref"}, "appimage": {"type", "filename"}}
+CONFLICT_FIELDS = {"flatpak": {"type", "ref", "userData"}, "appimage": {"type", "filename"}}
 # Where retired apps go when their own section is gone.
 OTHER_CATEGORY = "other"
 # No ":" so catalog ids can never collide with "android:" and "android-local:".
@@ -159,6 +161,15 @@ def _safe_name(value):
     return isinstance(value, str) and bool(SAFE_NAME.fullmatch(value)) and value not in (".", "..")
 
 
+# A replaced Flatpak's own folders, as "config/<name>" or "data/<name>" under ~/.var/app/<ref>.
+def _user_data(value):
+    if value is None:
+        return True
+    return isinstance(value, list) and all(
+        isinstance(item, str) and item.count("/") == 1 and item.split("/")[0] in FLATPAK_USER_DIRS
+        and _safe_name(item.split("/")[1]) for item in value)
+
+
 def _flatpak_id(value):
     return isinstance(value, str) and bool(FLATPAK_ID.fullmatch(value))
 
@@ -262,6 +273,7 @@ def entry_problem(app, categories=None, removal=False):
     if conflicts is not None and not (isinstance(conflicts, list) and all(
             isinstance(entry, dict) and _str(entry.get("type"), True)
             and (entry["type"] != "flatpak" or _flatpak_id(entry.get("ref")))
+            and _user_data(entry.get("userData"))
             and (entry["type"] != "appimage" or _safe_name(entry.get("filename")))
             for entry in conflicts)):
         return "bad conflicts"

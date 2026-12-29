@@ -315,6 +315,41 @@ def uninstall_flatpak(ref, cancel):
         pass
 
 
+def adopt_flatpak_data(ref, folders):
+    """Move a removed Flatpak's own folders to where the replacement reads them; never overwrite."""
+    from .catalog import FLATPAK_USER_DIRS
+    moved = []
+    for item in folders or []:
+        kind, name = item.split("/")
+        try:
+            src_fd = userfs.open_user_path([".var", "app", ref, kind])
+        except (FileNotFoundError, NotADirectoryError, userfs.UnsafePathError):
+            continue
+        try:
+            try:
+                st = os.stat(name, dir_fd=src_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                continue
+            dst_fd = userfs.open_user_path(list(FLATPAK_USER_DIRS[kind]), create=True)
+            try:
+                try:
+                    os.stat(name, dir_fd=dst_fd, follow_symlinks=False)
+                    continue  # the replacement already has its own
+                except FileNotFoundError:
+                    pass
+                userfs.rename(src_fd, name, dst_fd, name)
+                moved.append(item)
+            finally:
+                os.close(dst_fd)
+        except (OSError, userfs.UnsafePathError):
+            continue  # the data stays where it was; the replacement still installs
+        finally:
+            os.close(src_fd)
+    return moved
+
+
 def install_appimage(install, cancel, progress):
     filename = install["filename"]
     tag = stamp = ""

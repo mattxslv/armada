@@ -96,7 +96,8 @@
       "conflicts": [
         {
           "type": "flatpak",
-          "ref": "org.duckstation.DuckStation"
+          "ref": "org.duckstation.DuckStation",
+          "userData": ["data/duckstation", "config/duckstation"]
         }
       ]
     },
@@ -130,7 +131,8 @@
       "conflicts": [
         {
           "type": "flatpak",
-          "ref": "net.rpcs3.RPCS3"
+          "ref": "net.rpcs3.RPCS3",
+          "userData": ["config/rpcs3"]
         }
       ]
     },
@@ -164,7 +166,8 @@
       "conflicts": [
         {
           "type": "flatpak",
-          "ref": "net.kuribo64.melonDS"
+          "ref": "net.kuribo64.melonDS",
+          "userData": ["config/melonDS"]
         }
       ]
     },
@@ -184,7 +187,8 @@
       "conflicts": [
         {
           "type": "flatpak",
-          "ref": "org.azahar_emu.Azahar"
+          "ref": "org.azahar_emu.Azahar",
+          "userData": ["config/azahar-emu", "data/azahar-emu"]
         }
       ]
     },
@@ -204,7 +208,8 @@
       "conflicts": [
         {
           "type": "flatpak",
-          "ref": "org.azahar_emu.Azahar"
+          "ref": "org.azahar_emu.Azahar",
+          "userData": ["config/azahar-emu", "data/azahar-emu"]
         }
       ]
     },
