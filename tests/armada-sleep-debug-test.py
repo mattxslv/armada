@@ -212,6 +212,20 @@ class SleepDebugTests(unittest.TestCase):
             self.assertNotIn(secret, out.getvalue())
         self.assertIn('errno=-22: 1', out.getvalue())
 
+    def test_kernel_input_lines_omit_bluetooth_device_names(self):
+        messages = ["input: Alice's AirPods Pro (AVRCP) as /devices/virtual/input/input30",
+                    'hid-generic 0005:046D:B342.0004: input,hidraw3: BLUETOOTH HID v1.00 Keyboard [Alice Keyboard] on [MAC]',
+                    'input: gpio-keys-paddles as /devices/platform/gpio-keys/input/input5']
+        events = [{'message': msg, 'transport': 'kernel'} for msg in messages]
+        filtered = debug.private_journal({'status': 'complete', 'events': events})
+        self.assertEqual(filtered, debug.private_journal(filtered))
+        text = ' '.join(e['message'] for e in filtered['events'])
+        self.assertNotIn('Alice', text)
+        self.assertIn('as /devices/virtual/input/input30', text)
+        self.assertIn('BLUETOOTH HID v1.00 Keyboard [device name omitted]', text)
+        self.assertEqual(filtered['events'][2]['message'], messages[2])
+        self.assertEqual(filtered['privacy_omitted_messages'], 2)
+
     def test_interrupted_completion_and_boot_comparison_are_explicit(self):
         before, after, meta = self.snapshots()
         meta.update(outcome='completion-capture-in-progress')

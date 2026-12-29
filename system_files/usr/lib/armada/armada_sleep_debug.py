@@ -205,6 +205,19 @@ def private_snapshot(snap):
     return snap
 
 
+DEVICE_NAME_PATTERNS = (
+    # uinput/uhid devices (Bluetooth headsets, keyboards) are announced with their user-set name.
+    re.compile(r'^(input: ).+?( as /devices/virtual/(?:input|misc/uhid)/)', re.M),
+    re.compile(r'(BLUETOOTH HID v[0-9.]+ [^\[\n]*)\[[^\]\n]*\]'),
+)
+
+
+def omit_device_names(message):
+    for pattern in DEVICE_NAME_PATTERNS:
+        message = pattern.sub(lambda m: m[1] + '[device name omitted]' + (m[2] if m.re.groups > 1 else ''), message)
+    return message
+
+
 def private_journal(journal):
     import copy
     result = copy.deepcopy(journal)
@@ -212,7 +225,7 @@ def private_journal(journal):
         re.search(r'buffer overrun|messages? (?:lost|suppressed)|missed \d+ kernel', e.get('message', ''), re.I)
         for e in result.get('events', []))
     for event in result.get('events', []):
-        message = redact_text(event.get('message', ''))
+        message = omit_device_names(redact_text(event.get('message', '')))
         unit = event.get('unit') or ''
         if re.match(r'(?:NetworkManager|wpa_supplicant|iwd|connman|bluetooth)(?:@[^.]+)?\.service$', unit):
             lines = []
@@ -227,7 +240,8 @@ def private_journal(journal):
         if unit:
             event['unit'] = redact_text(unit)
     result['privacy_omitted_messages'] = sum(any(marker in e['message'] for marker in (
-        '[message omitted for privacy;', '[network-name message omitted]', '[user path omitted]'))
+        '[message omitted for privacy;', '[network-name message omitted]', '[user path omitted]',
+        '[device name omitted]'))
         for e in result.get('events', []))
     if result.get('error'):
         result['error'] = redact_text(result['error'])
