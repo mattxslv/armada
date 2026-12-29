@@ -192,16 +192,6 @@ export function useAppManager(title: string) {
           toast(app.name, isCompatTool(app) ? t("notifications.restartSteamToUse") : t("common.installed"));
         } else {
           toast(app.name, t("common.uninstalled"));
-          // Only now: a stopped or failed uninstall must keep the Steam shortcut and its data.
-          const shortcut = status.shortcuts?.[app.id];
-          if (shortcut != null) {
-            try {
-              removeFromSteam(shortcut);
-              createdShortcuts.delete(app.id);
-              backend.clearShortcutRecord(app.id).catch(() => {});
-            } catch (error) {
-            }
-          }
         }
       }
     }
@@ -313,8 +303,17 @@ export function useAppManager(title: string) {
     await backend.clearShortcutRecord(app.id);
   };
 
-  // The Steam shortcut is removed when the uninstall job finishes (see the job effect above).
-  const uninstallFlow = async (app: CatalogApp) => {
+  // Best-effort shortcut removal: on failure the record survives, so the menu
+  // keeps offering "Remove from Steam" even after the app itself is gone.
+  const uninstallFlow = async (app: CatalogApp, shortcut: number | undefined) => {
+    if (shortcut != null) {
+      try {
+        removeFromSteam(shortcut);
+        createdShortcuts.delete(app.id);
+        await backend.clearShortcutRecord(app.id);
+      } catch (error) {
+      }
+    }
     await backend.uninstallApp(app.id);
   };
 
@@ -445,7 +444,7 @@ export function useAppManager(title: string) {
       }
       if (installed && app.removable) {
         items.push(
-          <MenuItem key="uninstall" tone="destructive" onSelected={() => run(uninstallFlow(app), () => { refreshCatalog().catch(() => {}); })}>
+          <MenuItem key="uninstall" tone="destructive" onSelected={() => run(uninstallFlow(app, shortcut), () => { refreshCatalog().catch(() => {}); })}>
             {menuText(app.imported ? t("actions.removeFromStore") : t("actions.uninstall"))}
           </MenuItem>,
         );
