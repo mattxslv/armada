@@ -7,12 +7,80 @@ use std::path::{Path, PathBuf};
 
 const BACKLIGHT_ROOT: &str = "/sys/class/backlight";
 
-/// Read the selected display backlight as a percentage of its usable range.
+/// The raw-range mapping steam-backlight-value applies to Steam's brightness
+/// requests (`ARMADA_BACKLIGHT_GAMMA`, `_INPUT_MIN`, `_MIN`, `_MAX`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BacklightCurve {
+    pub gamma: f64,
+    pub input_min: f64,
+    pub output_min: f64,
+    pub output_max: f64,
+}
+
+impl BacklightCurve {
+    pub const LINEAR: Self = Self {
+        gamma: 1.0,
+        input_min: 0.0,
+        output_min: 0.0,
+        output_max: 1.0,
+    };
+
+    fn from_env() -> Self {
+        let read = |name: &str, default: f64| -> f64 {
+            env::var(name)
+                .ok()
+                .and_then(|value| value.trim().parse::<f64>().ok())
+                .unwrap_or(default)
+        };
+        let curve: Self = Self {
+            gamma: read("ARMADA_BACKLIGHT_GAMMA", 1.0),
+            input_min: read("ARMADA_BACKLIGHT_INPUT_MIN", 0.0),
+            output_min: read("ARMADA_BACKLIGHT_MIN", 0.0),
+            output_max: read("ARMADA_BACKLIGHT_MAX", 1.0),
+        };
+        // steam-backlight-value refuses the same values and leaves the panel unmapped.
+        let valid: bool = curve.gamma.is_finite()
+            && curve.gamma > 0.0
+            && (0.0..1.0).contains(&curve.input_min)
+            && curve.output_min >= 0.0
+            && curve.output_max > 0.0
+            && curve.output_max <= 1.0
+            && curve.output_min <= curve.output_max;
+        if valid {
+            curve
+        } else {
+            Self::LINEAR
+        }
+    }
+}
+
+/// The brightness slider position, in percent, that produced `raw`.
+///
+/// Inverts steam-backlight-value, so a full slider reads 100 even when the
+/// panel's top is below its raw maximum.
+pub(crate) fn slider_percent(raw: u32, maximum: u32, curve: BacklightCurve) -> u8 {
+    let max: f64 = f64::from(maximum);
+    let minimum: f64 = (curve.output_min * max).ceil();
+    let top: f64 = (curve.output_max * max).floor().max(minimum);
+    let raw: f64 = f64::from(raw);
+    let fraction: f64 = if raw >= top {
+        1.0
+    } else if curve.gamma == 1.0 && curve.input_min == 0.0 {
+        raw / top
+    } else if raw <= minimum {
+        curve.input_min
+    } else {
+        let lower: f64 = curve.input_min.powf(1.0 / curve.gamma);
+        let position: f64 = (raw - minimum) / (top - minimum);
+        (lower + position * (1.0 - lower)).powf(curve.gamma)
+    };
+    (fraction * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+/// Read the selected display backlight as Steam's brightness slider position.
 ///
 /// `ARMADA_PRIMARY_BACKLIGHT` selects the device on systems with multiple
-/// backlights. `ARMADA_BACKLIGHT_MAX` is the fraction of the raw range Steam's
-/// brightness slider reaches on panels whose light stops rising early.
-/// `ARMADA_BACKLIGHT_ROOT` allows the sysfs root to be overridden
+/// backlights. `ARMADA_BACKLIGHT_ROOT` allows the sysfs root to be overridden
 /// for development with a fixture; production defaults to `/sys/class/backlight`.
 pub(crate) fn screen_brightness_percent() -> Result<u8> {
     let root: PathBuf = env::var_os("ARMADA_BACKLIGHT_ROOT")
@@ -26,23 +94,11 @@ pub(crate) fn screen_brightness_percent() -> Result<u8> {
         bail!("backlight maximum brightness is zero");
     }
 
-    let usable: u32 = usable_maximum(maximum, env::var("ARMADA_BACKLIGHT_MAX").ok().as_deref());
-    Ok(percent_of(brightness, usable))
-}
-
-/// The raw value steam-backlight-value writes for a full slider: floor(max * fraction).
-fn usable_maximum(maximum: u32, fraction: Option<&str>) -> u32 {
-    let fraction: f64 = fraction
-        .and_then(|value| value.trim().parse::<f64>().ok())
-        .filter(|value| value.is_finite() && *value > 0.0 && *value <= 1.0)
-        .unwrap_or(1.0);
-    ((f64::from(maximum) * fraction).floor() as u32).max(1)
-}
-
-/// Round to the nearest whole percent and clamp any out-of-range driver value.
-fn percent_of(brightness: u32, maximum: u32) -> u8 {
-    let percent: u64 = (u64::from(brightness) * 100 + u64::from(maximum) / 2) / u64::from(maximum);
-    percent.min(100) as u8
+    Ok(slider_percent(
+        brightness,
+        maximum,
+        BacklightCurve::from_env(),
+    ))
 }
 
 /// Scale the configured RGB brightness ceiling by screen brightness.
@@ -97,35 +153,33 @@ fn read_value(path: &Path) -> Result<u32> {
 mod tests {
     use super::*;
 
+    const PORTAL: BacklightCurve = BacklightCurve {
+        gamma: 2.4,
+        input_min: 0.01,
+        output_min: 0.01,
+        output_max: 0.84,
+    };
+
     #[test]
-    fn full_slider_on_a_capped_panel_is_full_brightness() {
-        // Odin 3 Portal: max_brightness 4095, ARMADA_BACKLIGHT_MAX=0.84.
-        let usable: u32 = usable_maximum(4095, Some("0.84"));
-        assert_eq!(usable, 3439);
-        assert_eq!(percent_of(3439, usable), 100);
-        assert_eq!(linked_brightness(percent_of(3439, usable), 50), 50);
-        assert_eq!(percent_of(1720, usable), 50);
+    fn linear_panels_read_their_raw_fraction() {
+        assert_eq!(slider_percent(50, 100, BacklightCurve::LINEAR), 50);
+        assert_eq!(slider_percent(100, 100, BacklightCurve::LINEAR), 100);
+        assert_eq!(slider_percent(0, 100, BacklightCurve::LINEAR), 0);
+        assert_eq!(slider_percent(150, 100, BacklightCurve::LINEAR), 100);
     }
 
     #[test]
-    fn missing_or_invalid_cap_uses_the_raw_range() {
-        for value in [
-            None,
-            Some(""),
-            Some("abc"),
-            Some("0"),
-            Some("-0.5"),
-            Some("1.5"),
-            Some("NaN"),
-        ] {
-            assert_eq!(usable_maximum(4095, value), 4095, "{value:?}");
+    fn mapped_panels_read_the_slider_steam_set() {
+        // steam-backlight-value output for an Odin 3 Portal (max 4095) at each slider position.
+        assert_eq!(slider_percent(3439, 4095, PORTAL), 100);
+        assert_eq!(slider_percent(41, 4095, PORTAL), 1);
+        assert_eq!(slider_percent(47, 4095, PORTAL), 1);
+        for (slider, raw) in [(25u8, 1695u32), (50, 2442), (75, 2990)] {
+            let read: i16 = i16::from(slider_percent(raw, 4095, PORTAL));
+            assert!(
+                (read - i16::from(slider)).abs() <= 1,
+                "raw {raw}: read {read}, expected {slider}"
+            );
         }
-        assert_eq!(usable_maximum(4095, Some("1")), 4095);
-        assert_eq!(usable_maximum(1, Some("0.1")), 1);
-    }
-
-    #[test]
-    fn values_above_the_usable_range_clamp_to_full() {
-        assert_eq!(percent_of(4095, usable_maximum(4095, Some("0.84"))), 100);
     }
 }
