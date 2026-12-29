@@ -9,7 +9,10 @@ import re
 
 CONTAINER_HOST="ghcr.io/"
 DEFAULT_REPO="ghcr.io/armada-os/armada"
+LEGACY_REPO="ghcr.io/virtudude/armada"
 PR_REPO="ghcr.io/armada-os/armada-pr"
+CHANNELS=("stable", "beta", "testing")
+CHANNEL_STATE="/var/lib/armada/update-channel"
 
 raw_args = sys.argv
 
@@ -35,9 +38,9 @@ try:
     output = subprocess.run(["bootc", "status", "--json"], capture_output=True)
 except Exception as e:
     print(f"bootc status failed to run: {e}")
-    exit(output.returncode)
+    exit(1)
 
-if output.stderr:
+if output.returncode != 0:
     print(f"bootc status failed: {output.stderr.decode("utf-8")}")
     exit(output.returncode)
 
@@ -65,7 +68,19 @@ else:
     (username, branch) = args.target.split(':')
     cmd.append(f"{CONTAINER_HOST}{username}/armada:{branch}")
 
-if args.reboot:
-    cmd.append("--apply")
+result = subprocess.run(cmd)
+if result.returncode != 0:
+    exit(result.returncode)
 
-os.execv("/usr/bin/bootc", cmd)
+# Steam updates follow the recorded channel; keep it in step with a manual channel switch.
+image, _, tag = cmd[-1].rpartition(":")
+if image in (DEFAULT_REPO, LEGACY_REPO) and tag in CHANNELS:
+    try:
+        os.makedirs(os.path.dirname(CHANNEL_STATE), exist_ok=True)
+        with open(CHANNEL_STATE, "w", encoding="utf-8") as state:
+            state.write(tag + "\n")
+    except OSError as e:
+        print(f"Could not record update channel {tag}: {e}")
+
+if args.reboot:
+    os.execv("/usr/bin/systemctl", ["/usr/bin/systemctl", "reboot"])
