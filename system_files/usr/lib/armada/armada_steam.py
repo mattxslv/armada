@@ -195,12 +195,19 @@ class SteamMaintenance:
             progress("Flushing factory Steam to disk")
             os.sync()
             stop_clients(self.root.resolve())
+            # package/ is replaced wholesale; keep the user's client channel (package/beta).
+            beta = self.root / "package" / "beta"
+            saved_beta = beta.read_bytes() if beta.is_file() and not beta.is_symlink() else None
             self.root.mkdir(parents=True, exist_ok=True)
             for name in entries:
                 live = self.root / name
                 if exists(live):
                     live.rename(old / name)
                 (new / name).rename(live)
+            if saved_beta is not None and beta.parent.is_dir() and not beta.parent.is_symlink():
+                temporary = beta.with_name(".beta.repair")
+                temporary.write_bytes(saved_beta)
+                temporary.replace(beta)
             self.repair_links()
             self.reset_caches()
             self.clear_runtime_files()

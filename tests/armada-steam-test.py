@@ -79,6 +79,19 @@ class RepairTests(unittest.TestCase):
         for name in ["steam", "root", "sdk32", "sdk64", "sdkarm64", "bin32", "bin64", "binarm64"]:
             self.assertTrue((dot / name).is_symlink())
 
+    def test_restore_keeps_client_beta_selection(self):
+        (self.factory / "package/beta").write_text("steamdeck_stable\n")
+        (self.h.root / "package/beta").write_text("steamdeck_publicbeta\n")
+        self.h.restore()
+        self.assertEqual((self.h.root / "package/beta").read_text(), "steamdeck_publicbeta\n")
+        self.assertEqual((self.h.root / "steamrtarm64/steam").read_bytes(), b"factory client")
+        self.assertFalse((self.h.root / "package/.beta.repair").exists())
+
+    def test_restore_without_beta_uses_the_factory_channel(self):
+        (self.factory / "package/beta").write_text("steamdeck_stable\n")
+        self.h.restore()
+        self.assertEqual((self.h.root / "package/beta").read_text(), "steamdeck_stable\n")
+
     def test_same_size_corruption_leaves_client_untouched(self):
         (self.factory / "steamrtarm64/steam").write_bytes(b"Factory client")
         with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
