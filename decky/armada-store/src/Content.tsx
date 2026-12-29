@@ -54,8 +54,9 @@ export function Content() {
     if (androidSearch.busy || (!next && !category && !searchText.trim())) return;
     if (!next) {
       if (androidScreen === "home") androidOpener = category || "search";
-      // The pressed control (e.g. "Search all apps") may vanish with the screen change.
-      androidFocus = { target: category ? null : "search" };
+      // The pressed control (e.g. "Search all apps") may vanish with the screen change; a repeat
+      // search keeps the screen, and a pending focus would land on the next remount instead.
+      if (category || androidScreen !== "search") androidFocus = { target: category ? null : "search" };
       forgetMenuFocus();
       androidScreen = category ? "category" : "search";
       if (category) {
