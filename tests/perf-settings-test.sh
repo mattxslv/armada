@@ -271,6 +271,16 @@ def fex_result(settings):
 
 config_path, plain = fex_result({"fexProfile": "default"})
 check("config lands in test cache dir", config_path.startswith(WORK + "/armada-fex/"))
+fex_dir = os.path.dirname(config_path)
+live_config = os.path.join(fex_dir, f"999.{os.getpid()}.json")
+dead_config = os.path.join(fex_dir, "999.999999999.json")
+for stale in (live_config, dead_config):
+    with open(stale, "w") as f:
+        f.write("{}")
+    os.utime(stale, (time.time() - 2 * 86400,) * 2)
+fex_result({"fexProfile": "default"})
+check("old FEX config of a running game is kept", os.path.exists(live_config))
+check("old FEX config of an exited game is removed", not os.path.exists(dead_config))
 _, with_perf = fex_result({"fexProfile": "default", "cores": "big", "nice": -5,
                            "scheduler": "lavd",
                            "env": {"X": "1"}, "wineTopology": False})
