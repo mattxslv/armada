@@ -14,6 +14,7 @@ UP = [
     "org.freedesktop.UPower.Device",
 ]
 ROOT_UP = [*UP[:4], "/org/freedesktop/UPower", "org.freedesktop.UPower"]
+END_THRESHOLD = Path("/sys/class/power_supply/battery/charge_control_end_threshold")
 
 
 def upower(name, root=False):
@@ -25,6 +26,21 @@ def write(name, value):
     temporary = ROOT / f".{name}.{os.getpid()}"
     temporary.write_text(f"{value}\n")
     os.replace(temporary, ROOT / name)
+
+
+def until_full(time_to_full, percent):
+    # UPower's TimeToFull counts to 100% even when charging stops at the charge limit.
+    if time_to_full <= 0:
+        return -1
+    try:
+        end = int(END_THRESHOLD.read_text().strip())
+    except (OSError, ValueError):
+        return time_to_full
+    if end >= 100 or percent >= 100:
+        return time_to_full
+    if percent >= end:
+        return -1
+    return int(time_to_full * (end - percent) / (100 - percent))
 
 
 def publish():
@@ -41,7 +57,7 @@ def publish():
         "Full" if state == 4 else "Not charging"
     )
     # Steam uses these separate vpower files for charging and discharge ETAs.
-    secs_until_full = time_to_full if charging and time_to_full > 0 else -1
+    secs_until_full = until_full(time_to_full, percent) if charging else -1
     secs_until_shutdown = time_to_empty if discharging and time_to_empty > 0 else -1
 
     values = {
