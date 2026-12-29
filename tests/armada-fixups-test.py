@@ -34,7 +34,6 @@ class DefaultLocaleTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.migrate(text), text)
 
-
     def test_missing_locale_conf_is_left_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
             conf = Path(tmp) / "locale.conf"

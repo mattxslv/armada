@@ -128,10 +128,8 @@ def migrate_default_locale():
     except FileNotFoundError:
         return
     if text.endswith('\nLANG="C.UTF-8"\n'):
-        tmp = LOCALE_CONF.with_name(f".{LOCALE_CONF.name}.armada-fixup")
-        tmp.write_text("LANG=en_US.UTF-8\n")
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, LOCALE_CONF)
+        # Rewritten in place to keep the file's SELinux label (locale_t).
+        LOCALE_CONF.write_text("LANG=en_US.UTF-8\n")
         print("Changed the default language to en_US.UTF-8")
 
 
