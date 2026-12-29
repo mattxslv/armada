@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main, fix/reset-keeps-user-backup, tmp/reset-test-old]
+        ref: [main, fix/lepton-split-hash-survives-move, tmp/lepton-test-old]
     steps:
       - uses: actions/checkout@v4
         with:
