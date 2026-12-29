@@ -24,6 +24,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq jq gawk python3 >/dev/null
       - name: Run tests/*-test.sh and tests/*-test.py
         run: |
+          set +e +o pipefail
           : > results.txt
           for t in tests/*-test.sh tests/*-test.py; do
             [[ "$t" == *.py && -e "${t%.py}.sh" ]] && continue
