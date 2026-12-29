@@ -68,15 +68,24 @@ display_on() {
 }
 
 mute_audio() {
-    if as_session wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -q MUTED; then
+    # The default sink can change while asleep (headphones, DP), and WirePlumber keeps the mute
+    # per route, so wake must unmute the sink muted here.
+    local sink
+    sink="$(as_session wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n '1s/^id \([0-9][0-9]*\),.*/\1/p')"
+    [[ -n "$sink" ]] || sink=@DEFAULT_AUDIO_SINK@
+    echo "$sink" > "$SAVE_DIR/muted-sink"
+    if as_session wpctl get-volume "$sink" 2>/dev/null | grep -q MUTED; then
         : > "$SAVE_DIR/was-muted"
     fi
-    as_session wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 2>/dev/null || true
+    as_session wpctl set-mute "$sink" 1 2>/dev/null || true
 }
 unmute_audio() {
     # Leave audio muted if the user had muted it before sleeping.
     [[ -e "$SAVE_DIR/was-muted" ]] && return 0
-    as_session wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null || true
+    local sink
+    sink="$(cat "$SAVE_DIR/muted-sink" 2>/dev/null)"
+    [[ "$sink" =~ ^[0-9]+$ ]] || sink=@DEFAULT_AUDIO_SINK@
+    as_session wpctl set-mute "$sink" 0 2>/dev/null || true
 }
 
 lights_off() { timeout 5 /usr/bin/armada-rgb sleep || log "armada-rgb sleep failed"; }
