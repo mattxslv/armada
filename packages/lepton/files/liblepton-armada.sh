@@ -209,9 +209,23 @@ if armada_wrap extract_app_hash "split APK change tracking"; then
         [[ "${#APKS[@]}" -gt 0 ]] || return 1
         if [[ "${#APKS[@]}" == 1 ]]; then
             valve_extract_app_hash "$@"
-        else
-            sha256sum "${APKS[@]}" | sha256sum | awk '{print $1}'
+            return
         fi
+        # This hash also covers the APK paths, and a changed hash wipes the game's data, so the
+        # first one seen for these contents is kept beside them and survives a move.
+        local DIR CONTENT SAVED="" HASH=""
+        DIR="$(dirname "${APKS[0]}")"
+        CONTENT="$(sha256sum "${APKS[@]}" | awk '{print $1}' | sha256sum | awk '{print $1}')"
+        { read -r SAVED HASH < "${DIR}/.armada-apks-hash"; } 2>/dev/null || true
+        if [[ "${SAVED}" == "${CONTENT}" && "${HASH}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "${HASH}"
+            return
+        fi
+        HASH="$(sha256sum "${APKS[@]}" | sha256sum | awk '{print $1}')"
+        { printf '%s %s\n' "${CONTENT}" "${HASH}" > "${DIR}/.armada-apks-hash.tmp" &&
+            mv -f "${DIR}/.armada-apks-hash.tmp" "${DIR}/.armada-apks-hash"; } 2>/dev/null ||
+            rm -f "${DIR}/.armada-apks-hash.tmp" 2>/dev/null || true
+        echo "${HASH}"
     }
 fi
 
