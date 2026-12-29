@@ -6,7 +6,9 @@ config="$gadget/configs/c.1"
 function="$gadget/functions/ffs.mtp"
 ffs=/dev/ffs-mtp
 runtime=/run/armada-mtp
-role_state="$runtime/previous-role"
+# $runtime belongs to the armada user (RuntimeDirectory with User=); root's own state lives apart.
+role_dir=/run/armada-mtp-root
+role_state="$role_dir/previous-role"
 sd_link="$runtime/sdcard"
 source /usr/lib/armada/storage-lib
 
@@ -17,7 +19,7 @@ unbind() {
     if [[ -s "$role_state" ]]; then
         role_path="$(sed -n '1p' "$role_state" || true)"
         previous_role="$(sed -n '2p' "$role_state" || true)"
-        if [[ -w "$role_path" && -n "$previous_role" ]]; then
+        if [[ "$role_path" =~ ^/sys/class/usb_role/[A-Za-z0-9_:-][A-Za-z0-9._:-]*/role$ && "$previous_role" =~ ^(host|device|none)$ ]]; then
             printf '%s' "$previous_role" > "$role_path" || :
         fi
         rm -f "$role_state" || :
@@ -110,6 +112,7 @@ case "${1:-}" in
         fi
         if [[ -n "$role_path" ]]; then
             previous_role="$(<"$role_path")"
+            install -d -m 0700 "$role_dir"
             printf '%s\n%s\n' "$role_path" "$previous_role" > "$role_state"
             printf 'device' > "$role_path"
         fi
