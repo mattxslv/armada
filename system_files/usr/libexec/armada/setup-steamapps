@@ -2,17 +2,21 @@
 set -uo pipefail
 
 USER=armada
-HOME_DIR="/var/home/${USER}"
+HOME_DIR="${ARMADA_STEAMAPPS_HOME:-/var/home/${USER}}"
 SA="${HOME_DIR}/.local/share/Steam/steamapps"
 
-if [[ "$(stat -f -c %T /var/home 2>/dev/null)" != btrfs ]]; then exit 0; fi
+if [[ "$(stat -f -c %T "$(dirname -- "${HOME_DIR}")" 2>/dev/null)" != btrfs ]]; then exit 0; fi
 if [[ -e "${SA}" ]]; then exit 0; fi
 
 set -e
 [[ -d "${HOME_DIR}" ]] || install -d -o "${USER}" -g "${USER}" -m 0700 "${HOME_DIR}"
 install -d -o "${USER}" -g "${USER}" -m 0755 \
     "${HOME_DIR}/.local" "${HOME_DIR}/.local/share" "${HOME_DIR}/.local/share/Steam"
-btrfs subvolume create "${SA}"
-chattr +C "${SA}"
-chown "${USER}:${USER}" "${SA}"
+# steamapps existing is the done marker, so it must only appear fully configured.
+tmp="${SA}.armada-new"
+[[ ! -e "${tmp}" ]] || btrfs subvolume delete "${tmp}"
+btrfs subvolume create "${tmp}"
+chattr +C "${tmp}"
+chown "${USER}:${USER}" "${tmp}"
+mv -T -- "${tmp}" "${SA}"
 logger -t armada-steamapps "created nodatacow Steam library: ${SA}"
