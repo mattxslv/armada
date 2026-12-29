@@ -34,24 +34,29 @@ def log(msg):
     print(f"armada-decky-loader: {msg}", file=sys.stderr, flush=True)
 
 
-def read_text(path, limit=64 << 20):
-    try:
-        with open(path, "rb") as f:
-            return f.read(limit).decode("utf-8", "replace")
-    except OSError:
-        return None
-
-
-def read_regular(path, limit):
-    # Never follow a link or block on a FIFO planted in the user-owned services directory.
+def open_regular(path, limit):
+    """Contents of a regular file, None when missing; raises for links, FIFOs and other errors."""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-    except OSError:
+    except FileNotFoundError:
         return None
     with os.fdopen(fd, "rb") as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            return None
+            raise OSError(f"{path} is not a regular file")
         return f.read(limit)
+
+
+def read_regular(path, limit):
+    # Never follow a link or block on a FIFO planted in the user-owned directories.
+    try:
+        return open_regular(path, limit)
+    except OSError:
+        return None
+
+
+def read_text(path, limit=64 << 20):
+    data = read_regular(path, limit)
+    return None if data is None else data.decode("utf-8", "replace")
 
 
 def steam_ui():
@@ -130,14 +135,16 @@ def replace_file(src, dest, mode, uid, gid):
     os.replace(tmp, dest)
 
 
-def set_branch(branch, uid, gid):
+def load_settings():
+    data = open_regular(SETTINGS, 1 << 20)
     try:
-        with open(SETTINGS) as f:
-            settings = json.load(f)
-        if not isinstance(settings, dict):
-            settings = {}
-    except (FileNotFoundError, ValueError):
+        settings = json.loads(data) if data is not None else {}
+    except ValueError:
         settings = {}
+    return settings if isinstance(settings, dict) else {}
+
+
+def set_branch(branch, uid, gid, settings):
     settings["branch"] = branch
     os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
     tmp = SETTINGS + ".armada-new"
@@ -196,10 +203,12 @@ def install(ui):
             # The writer must own them: a partial install would never be repaired.
             if not private_dir(directory, st.st_uid) or os.lstat(directory).st_uid != os.geteuid():
                 raise RuntimeError(f"{directory} is not a plain directory owned by the user")
+        # Read before replacing anything, so an unreadable loader.json cannot leave half an install.
+        settings = load_settings()
         replace_file(source.path, LOADER, 0o755, st.st_uid, st.st_gid)
         replace_file(os.path.join(BUNDLED, ui, ".loader.version"), LOADER_VERSION, 0o644, st.st_uid, st.st_gid)
         # Decky offers any release whose tag differs from the installed one, even the other UI's.
-        set_branch(BRANCHES["prerelease" if "-pre" in source.tag else "stable"], st.st_uid, st.st_gid)
+        set_branch(BRANCHES["prerelease" if "-pre" in source.tag else "stable"], st.st_uid, st.st_gid, settings)
 
     if as_owner(st.st_uid, st.st_gid, write):
         log(f"installed bundled {source.tag}")
