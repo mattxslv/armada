@@ -282,6 +282,11 @@ check("thunk settings override base FEX config defaults",
       launch.thunk_settings({"thunks": {"Vulkan": True}}, {"Vulkan": 0, "GL": 1}) == {"Vulkan": 1, "GL": 1})
 check("thunks missing from the base FEX config stay off",
       launch.thunk_settings({"thunks": {"asound": True}}, {"GL": 1}) == {"GL": 1})
+check("turning the Vulkan thunk off also turns off drm",
+      launch.thunk_settings({"thunks": {"Vulkan": False}}, {"Vulkan": 1, "GL": 1, "drm": 1})
+      == {"Vulkan": 0, "GL": 1, "drm": 0})
+check("drm stays on with the Vulkan thunk",
+      launch.thunk_settings({}, {"Vulkan": 1, "GL": 1, "drm": 1}) == {"Vulkan": 1, "GL": 1, "drm": 1})
 
 launch.armada_fex_thunks.OVERLAYS = pathlib.Path(ROOT) / "system_files/usr/share/armada/fex-thunk-overlays.json"
 fex_tool = pathlib.Path(WORK) / "FEX-Emu"

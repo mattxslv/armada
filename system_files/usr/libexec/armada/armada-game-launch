@@ -103,7 +103,12 @@ def thunk_settings(settings, defaults):
     thunks = settings.get("thunks")
     if not isinstance(thunks, dict):
         thunks = {}
-    return {name: 1 if thunks.get(name, default) else 0 for name, default in defaults.items()}
+    result = {name: 1 if thunks.get(name, default) else 0 for name, default in defaults.items()}
+    # FEX's drm thunk lacks the drmMode* calls the guest x86 Turnip imports, so it only works
+    # alongside the Vulkan thunk.
+    if result.get("Vulkan") == 0 and "drm" in result:
+        result["drm"] = 0
+    return result
 
 
 def steam_fex_tool(env):
