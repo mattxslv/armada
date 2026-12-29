@@ -23,6 +23,20 @@ export function FanCurveEditor({ curve, setCurve, custom, profiles, currentTemp,
   const points = parseCurve(curve.curve);
   const [showPoints, setShowPoints] = useState(false);
   const beforeFanStop = useRef<CurvePoint[] | null>(null);
+  // The curve fan stop last produced; once the points differ, they were edited and the saved
+  // pre-fan-stop curve must not replace them.
+  const builtFanStop = useRef<string | null>(null);
+  const fanStopBase = () => {
+    if (!beforeFanStop.current || builtFanStop.current !== formatCurve(points)) {
+      beforeFanStop.current = restoreFanStopPoints(points);
+    }
+    return beforeFanStop.current;
+  };
+  const commitFanStop = (temp: number, base: CurvePoint[]) => {
+    const built = buildFanStopPoints(temp, base);
+    builtFanStop.current = formatCurve(built);
+    commitPoints(built);
+  };
   const assignment = profiles.length
     ? t("fanCurve.usedBy", { profiles: profiles.map((profile) => translateLabel(profile.label)).join(", ") })
     : t("fanCurve.unassigned");
@@ -45,10 +59,11 @@ export function FanCurveEditor({ curve, setCurve, custom, profiles, currentTemp,
   const toggleFanStop = (enabled: boolean) => {
     if (enabled) {
       beforeFanStop.current = points;
-      commitPoints(buildFanStopPoints(DEFAULT_FAN_STOP_TEMP, points));
+      commitFanStop(DEFAULT_FAN_STOP_TEMP, points);
     } else {
-      commitPoints(beforeFanStop.current || restoreFanStopPoints(points));
+      commitPoints(fanStopBase());
       beforeFanStop.current = null;
+      builtFanStop.current = null;
     }
   };
   return <>
@@ -74,7 +89,7 @@ export function FanCurveEditor({ curve, setCurve, custom, profiles, currentTemp,
           min={CURVE_TEMP_MIN}
           max={CURVE_TEMP_MAX - 1}
           disabled={disabled}
-          onChange={(temp) => commitPoints(buildFanStopPoints(temp, beforeFanStop.current || restoreFanStopPoints(points)))}
+          onChange={(temp) => commitFanStop(temp, fanStopBase())}
         />
         <SupportingText>{t("fanCurve.stopMinimumDescription")}</SupportingText>
       </> : null}

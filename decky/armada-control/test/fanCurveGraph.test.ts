@@ -165,6 +165,21 @@ test("controller editing contains input, respects neighboring points and exits c
   assert.equal(app.root().onGamepadDirection, undefined);
 });
 
+test("controller moves never stack a point onto its neighbour's temperature", () => {
+  const app = setup();
+  app.setPoints([{ temp: 50, pwm: 100 }, { temp: 60, pwm: 50 }]);
+  app.root().onOKButton();
+  app.render();
+  for (let i = 0; i < 30; i++) {
+    app.root().onGamepadDirection(button(GamepadButton.DIR_RIGHT));
+    if (app.writes.length) app.setPoints(app.writes.at(-1)!.map((point: any) => ({ ...point })));
+  }
+  const last = app.writes.at(-1)!;
+  assert.ok(last[0].temp < last[1].temp, `temperatures not strictly increasing: ${JSON.stringify(last)}`);
+  assert.equal(last[1].temp, 60);
+  assert.equal(last[0].pwm, 100);
+});
+
 test("pointer drafts commit on release and cancellation never writes the draft", () => {
   const app = setup({ fitToDialog: true });
   const { cx, cy } = app.circles()[1].props;
