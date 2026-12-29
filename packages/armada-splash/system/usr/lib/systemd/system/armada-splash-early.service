@@ -5,6 +5,7 @@ Description=Armada splash (early boot)
 DefaultDependencies=no
 Before=basic.target
 Conflicts=shutdown.target
+Before=shutdown.target
 ConditionPathExists=/usr/libexec/armada/armada-splash
 ConditionPathExists=!/etc/armada/splash-disabled
 
