@@ -31,6 +31,7 @@ class ToolsTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name)
         self.addCleanup(patch.stopall)
+        patch.object(bridge.armada_ssh_guard, "default_password_active", return_value=False).start()
 
     def test_helper_rejects_unknown_commands_and_extra_arguments(self):
         for arguments in ([], ["write_config"], ["enable-ssh", "sshd"], ["rollback-os"],
@@ -138,6 +139,17 @@ class ToolsTests(unittest.TestCase):
         with patch.object(bridge.subprocess, "run", side_effect=error):
             with self.assertRaisesRegex(RuntimeError, "Unit sshd.service is masked"):
                 bridge.request(["enable-ssh"])
+
+    def test_enable_ssh_is_refused_while_default_password_is_set(self):
+        bridge.armada_ssh_guard.default_password_active.return_value = True
+        with patch.object(bridge.armada_os, "command") as command, patch.object(bridge.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "run passwd"):
+                bridge.request(["enable-ssh"])
+            command.assert_not_called()
+            run.assert_not_called()
+            run.return_value = subprocess.CompletedProcess([], 0)
+            bridge.request(["disable-ssh"])
+            command.assert_called_once()
 
     def test_ssh_toggle_is_persistent(self):
         with patch.object(bridge.armada_os, "command") as command, \
