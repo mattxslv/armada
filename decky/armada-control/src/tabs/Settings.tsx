@@ -34,7 +34,9 @@ export function SshSetting({ config, setConfig }: {
   config: Config & Pick<AboutConfig, "sshEnabled">;
   setConfig: Dispatch<SetStateAction<Config | null>>;
 }) {
-  return <ToggleRow label={t("settings.enableSsh")} value={config.sshEnabled} onChange={(enabled) => saveSshEnabled(config, setConfig, enabled)} />;
+  return <ToggleRow label={t("settings.enableSsh")} value={config.sshEnabled} onChange={(enabled) => saveSshEnabled(config, setConfig, enabled, (error) => {
+    toaster.toast({ title: t("settings.sshError"), body: String(error) });
+  })} />;
 }
 
 export function Settings({ config, setConfig, state, ssh }: {
@@ -80,7 +82,9 @@ export function Settings({ config, setConfig, state, ssh }: {
     };
   }, [config.bottomScreenBrightnessSupported, setConfig]);
 
-  const setMtpEnabled = (enabled: boolean) => saveMtpEnabled(config, setConfig, enabled);
+  const setMtpEnabled = (enabled: boolean) => saveMtpEnabled(config, setConfig, enabled, (error) => {
+    toaster.toast({ title: t("settings.usbFileTransferError"), body: String(error) });
+  });
   const setSwipeGesturesEnabled = async (enabled: boolean) => {
     if (swipeGesturesSaving) return;
     setSwipeGesturesSaving(true);
