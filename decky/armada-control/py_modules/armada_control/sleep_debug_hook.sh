@@ -37,8 +37,8 @@ case "${1:-}" in
             echo 'report_incomplete=collector failed; partial output retained' >>"$report"
         [[ -s $report ]] || exit 1
         owner=${ARMADA_SESSION_USER:-armada}
-        # The report directory is in the user's home; as root, mkdir, chown and install would
-        # follow links planted there. Do every write in it as the user.
+        # The report directory is in the user's home, where root would follow planted links.
+        # Do every write in it as the user.
         as_owner() {
             if (( EUID == 0 )); then
                 runuser -u "$owner" -- "$@"

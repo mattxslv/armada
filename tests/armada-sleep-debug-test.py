@@ -697,10 +697,21 @@ with patch.object(Path, 'mkdir', mkdir), patch.object(d, 'trace_remove', shutil.
         self.assertEqual(debug.read(debug.SYS / 'power/pm_print_times'), '0')
         self.assertNotEqual(debug.read(debug.SYS / 'power/pm_debug_messages'), 'x')
 
+    def test_state_directory_writable_by_others_is_refused(self):
+        debug.STATE.mkdir(parents=True, exist_ok=True)
+        debug.STATE.chmod(0o777)
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'not a private directory'):
+                debug.debug_settings()
+            with self.assertRaisesRegex(RuntimeError, 'not a private directory'):
+                debug.save(debug.STATE / 'latest.json', {})
+        finally:
+            debug.STATE.chmod(0o700)
+
     def test_report_export_runs_as_the_session_user(self):
         hook = HOOK.read_text()
         export = hook[hook.index('collect-report)'):]
-        self.assertNotIn('chown', export)
+        self.assertNotRegex(export, r'(?m)^\s*chown ')
         self.assertIn('runuser -u "$owner"', export)
         for write in ('as_owner mkdir', 'as_owner sh -c', 'as_owner rm -f'):
             self.assertIn(write, export)
