@@ -31,6 +31,13 @@ APPIMAGE_PORTABLE_DIRS = ((".home", "HOME"), (".config", "XDG_CONFIG_HOME"),
                           (".share", "XDG_DATA_HOME"), (".cache", "XDG_CACHE_HOME"))
 
 
+def restore_signal_defaults():
+    # Python ignores SIGPIPE and SIGXFSZ at startup, and exec keeps ignored signals.
+    for name in ("SIGPIPE", "SIGXFSZ"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.SIG_DFL)
+
+
 def name():
     # the command that runs this, for messages
     return os.path.basename(sys.argv[0]) or "armada-image-launch"
@@ -362,6 +369,7 @@ def run(args):
         except Exception as exc:
             print(f"{name()}: AppImage mount skipped: {exc}", file=sys.stderr)
     try:
+        restore_signal_defaults()
         os.execv(args[0], args)
     except OSError as exc:
         raise SystemExit(f"{name()}: failed to exec {args[0]}: {exc}")
