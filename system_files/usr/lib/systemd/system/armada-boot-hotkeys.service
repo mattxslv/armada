@@ -4,6 +4,7 @@ DefaultDependencies=no
 After=local-fs.target
 Before=display-manager.service
 Conflicts=shutdown.target
+Before=shutdown.target
 ConditionPathExists=/usr/libexec/armada/armada-boot-hotkeys
 ConditionPathExists=!/etc/armada/boot-hotkeys-disabled
 
