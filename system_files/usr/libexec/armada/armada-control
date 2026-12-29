@@ -848,9 +848,10 @@ def action_write_config(request):
             raise ValueError("invalid calibration backend")
         if not parameters.exists():
             raise RuntimeError("controller calibration is not supported on this device")
-        for param in CALIBRATION_PARAMS:
-            if param in params:
-                (parameters / param).write_text(str(int(params[param])), encoding="utf-8")
+        # Validate every value first so a bad one cannot leave the driver half-updated.
+        values = {param: int(params[param]) for param in CALIBRATION_PARAMS if param in params}
+        for param, value in values.items():
+            (parameters / param).write_text(str(value), encoding="utf-8")
         (parameters / "update_params").write_text("1", encoding="utf-8")
     atomic_write(CONFIG_PATHS[name], text)
     if name == "power":
