@@ -1,0 +1,43 @@
+name: linux-tests
+on:
+  push:
+    branches: [ci/linux-tests]
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [main, portal, fix/powerd-atomic-state, fix/perf-stale-override, fix/rgb-link-backlight-cap,
+              fix/rgb-config-recovery, fix/store-incomplete-download, fix/sleep-debug-root-writes,
+              fix/sleep-debug-bt-names, fix/fixups-safe-writes, fix/mtp-root-state, fix/steam-repair-keeps-beta,
+              fix/launch-signal-defaults, fix/fex-config-live-games, fix/add-to-steam-bytes, fix/decky-root-writes,
+              fix/vulkan-thunk-drops-drm, fix/build-check-wpa-supplicant]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq jq gawk python3 >/dev/null
+      - name: Run tests/*-test.sh and tests/*-test.py
+        run: |
+          : > results.txt
+          for t in tests/*-test.sh tests/*-test.py; do
+            [[ "$t" == *.py && -e "${t%.py}.sh" ]] && continue
+            if [[ "$t" == *.sh ]]; then timeout 300 bash "$t" > "log.$(basename "$t")" 2>&1; else timeout 300 python3 "$t" > "log.$(basename "$t")" 2>&1; fi
+            rc=$?
+            echo "$([ $rc = 0 ] && echo PASS || echo "FAIL($rc)") $t" >> results.txt
+          done
+          { echo "### ${{ matrix.ref }}"; echo '```'; grep -v '^PASS' results.txt || true; echo "pass: $(grep -c '^PASS' results.txt)"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat results.txt
+          for f in log.*; do n=${f#log.}; grep -q "FAIL.* tests/$n$" results.txt && { echo "===== $n"; tail -40 "$f"; }; done
+          true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ strategy.job-index }}
+          path: |
+            results.txt
+            log.*
