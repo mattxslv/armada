@@ -14,6 +14,7 @@ install -d -o "${USER}" -g "${USER}" -m 0755 \
     "${HOME_DIR}/.local" "${HOME_DIR}/.local/share" "${HOME_DIR}/.local/share/Steam"
 # steamapps existing is the done marker, so it must only appear fully configured.
 tmp="${SA}.armada-new"
+[[ ! -L "${tmp}" ]] || rm -f -- "${tmp}"
 [[ ! -e "${tmp}" ]] || btrfs subvolume delete "${tmp}"
 btrfs subvolume create "${tmp}"
 chattr +C "${tmp}"
