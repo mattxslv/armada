@@ -786,6 +786,9 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0528a-ASoC-qcom-sm8250-suspend-the-card-and-its-streams.patch`
   source: armada
   upstream: local
+- `patches/0528b-ASoC-qcom-sm8250-limit-the-headphone-amplifier-to-0-dB.patch`
+  source: armada
+  upstream: local
 - `patches/0529-ASoC-qdsp6-q6apm-fail-the-graph-open-when-the-DSP-rejects-it.patch`
   source: armada
   upstream: local
