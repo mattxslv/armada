@@ -683,6 +683,23 @@ test("the launch notice only appears in a configuration while a game is running"
   assert.equal(app.elements().some((node) => node.type === "NoticeSection"), false);
 });
 
+test("Creating a profile for a game on the default tool keeps following the default", async () => {
+  const app = setup({ game: games[1], viewedGame: games[0], selectedGame: undefined,
+    tweaks: { global: { windowsCompatTool: "stable" }, games: {} } });
+  const create = () => {
+    const section = app.elements().find((node) => node.type === "PanelSection" && containsText(node.props.title, "gameLibrary.current"));
+    assert.ok(allElements(section).some((node) => node.props["data-game-target"] === "current:1"));
+    return allElements(section).find((node) => node.type === "ButtonRow" && node.props.children === "gameLibrary.createTitle")!;
+  };
+  await app.settle();
+  app.compatStates.set("1", { tool: "stable", priority: 250 });
+  create().props.onClick();
+  app.modals.at(-1)!.props.onConfirm();
+  await app.settle();
+  assert.equal(app.config.tweaks.games["1"].enabled, true);
+  assert.equal(app.config.tweaks.games["1"].steamCompatTool, USE_DEFAULT_COMPAT);
+});
+
 test("Game Settings offers Create or Edit for the viewed game, with a running-game fallback", async () => {
   const app = setup({ game: games[1], viewedGame: games[0], selectedGame: undefined, tweaks: { global: {}, games: {} } });
   const currentSection = () => app.elements().find((node) => node.type === "PanelSection" && containsText(node.props.title, "gameLibrary.current"));
