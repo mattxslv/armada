@@ -1,0 +1,4 @@
+#!/usr/bin/bash
+set -uo pipefail
+
+exec /usr/bin/python3 "${ARMADA_SLEEP_ANALYZE_LIB:-/usr/lib/armada/armada_sleep_analyze.py}" "$@"
