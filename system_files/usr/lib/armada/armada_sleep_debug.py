@@ -258,7 +258,7 @@ def check_state_dir():
         pass
     st = os.lstat(STATE)
     if not S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o022:
-        raise RuntimeError(f'{STATE} is not a private directory owned by this user')
+        raise PermissionError(f'{STATE} is not a private directory owned by this user')
 
 
 def save(path, value):

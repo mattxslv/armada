@@ -701,9 +701,9 @@ with patch.object(Path, 'mkdir', mkdir), patch.object(d, 'trace_remove', shutil.
         debug.STATE.mkdir(parents=True, exist_ok=True)
         debug.STATE.chmod(0o777)
         try:
-            with self.assertRaisesRegex(RuntimeError, 'not a private directory'):
+            with self.assertRaisesRegex(PermissionError, 'not a private directory'):
                 debug.debug_settings()
-            with self.assertRaisesRegex(RuntimeError, 'not a private directory'):
+            with self.assertRaisesRegex(PermissionError, 'not a private directory'):
                 debug.save(debug.STATE / 'latest.json', {})
         finally:
             debug.STATE.chmod(0o700)
