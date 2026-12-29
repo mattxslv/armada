@@ -12,18 +12,26 @@ LAUNCHERS = (LIB / "armada_appimage.py", ROOT / "system_files/usr/libexec/armada
 
 
 class SignalDefaultsTest(unittest.TestCase):
-    def test_every_exec_restores_signal_defaults_first(self):
+    def test_every_exec_goes_through_the_helper(self):
         for path in LAUNCHERS:
-            lines = path.read_text(encoding="utf-8").splitlines()
-            for number, line in enumerate(lines):
-                if "os.execv(" in line:
-                    self.assertIn("restore_signal_defaults()", lines[number - 1], f"{path.name}:{number + 1}")
+            text = path.read_text(encoding="utf-8")
+            allowed = 1 if path.name == "armada_appimage.py" else 0  # the helper itself
+            self.assertEqual(text.count("os.execv("), allowed, path.name)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "SIGPIPE is POSIX-only")
+    def test_failed_exec_keeps_this_process_signals(self):
+        sys.path.insert(0, str(LIB))
+        import armada_appimage
+        import signal
+        before = signal.getsignal(signal.SIGPIPE)
+        with self.assertRaises(OSError):
+            armada_appimage.execv_default_signals("/nonexistent/armada-test", ["x"])
+        self.assertEqual(signal.getsignal(signal.SIGPIPE), before)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "reads /proc/self/status")
     def test_exec_target_sees_default_sigpipe(self):
         code = (f"import os, sys; sys.path.insert(0, {str(LIB)!r}); import armada_appimage;"
-                "armada_appimage.restore_signal_defaults();"
-                "os.execv('/bin/sh', ['/bin/sh', '-c', 'grep SigIgn /proc/self/status'])")
+                "armada_appimage.execv_default_signals('/bin/sh', ['/bin/sh', '-c', 'grep SigIgn /proc/self/status'])")
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
         ignored = int(re.search(r"SigIgn:\s*([0-9a-f]+)", out)[1], 16)
         for signum in (13, 25):  # SIGPIPE, SIGXFSZ

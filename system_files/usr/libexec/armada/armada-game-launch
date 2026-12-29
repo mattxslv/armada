@@ -72,8 +72,7 @@ def exec_plugin_wrappers(args):
     os.environ[WRAPPED_ENV] = "1"
     for index, wrapper in enumerate(wrappers):
         try:
-            armada_appimage.restore_signal_defaults()
-            os.execv(wrapper, [*wrappers[index:], os.path.abspath(sys.argv[0]), *args])
+            armada_appimage.execv_default_signals(wrapper, [*wrappers[index:], os.path.abspath(sys.argv[0]), *args])
         except OSError as exc:
             print(f"armada-game-launch: skipping wrapper {wrapper!r}: {exc}", file=sys.stderr)
     os.environ.pop(WRAPPED_ENV, None)
@@ -626,8 +625,7 @@ def main():
         print(f"armada-game-launch: prefix link cleanup skipped: {exc}", file=sys.stderr)
 
     try:
-        armada_appimage.restore_signal_defaults()
-        os.execv(args[0], args)
+        armada_appimage.execv_default_signals(args[0], args)
     except OSError as exc:
         raise SystemExit(f"armada-game-launch: failed to exec game: {exc}")
 

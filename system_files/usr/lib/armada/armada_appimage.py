@@ -31,11 +31,19 @@ APPIMAGE_PORTABLE_DIRS = ((".home", "HOME"), (".config", "XDG_CONFIG_HOME"),
                           (".share", "XDG_DATA_HOME"), (".cache", "XDG_CACHE_HOME"))
 
 
-def restore_signal_defaults():
+def execv_default_signals(path, argv):
     # Python ignores SIGPIPE and SIGXFSZ at startup, and exec keeps ignored signals.
+    saved = {}
     for name in ("SIGPIPE", "SIGXFSZ"):
         if hasattr(signal, name):
-            signal.signal(getattr(signal, name), signal.SIG_DFL)
+            sig = getattr(signal, name)
+            saved[sig] = signal.signal(sig, signal.SIG_DFL)
+    try:
+        os.execv(path, argv)
+    finally:
+        # Only reached when exec failed: this process keeps running as before.
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
 
 
 def name():
@@ -369,7 +377,6 @@ def run(args):
         except Exception as exc:
             print(f"{name()}: AppImage mount skipped: {exc}", file=sys.stderr)
     try:
-        restore_signal_defaults()
-        os.execv(args[0], args)
+        execv_default_signals(args[0], args)
     except OSError as exc:
         raise SystemExit(f"{name()}: failed to exec {args[0]}: {exc}")
