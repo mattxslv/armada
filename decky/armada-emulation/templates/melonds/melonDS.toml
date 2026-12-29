@@ -83,7 +83,7 @@ Start = -1
 Select = -1
 
 [Instance0.Joystick]
-HK_FastForward = 86048774
+HK_FastForward = 86114303
 HK_Mic = -1
 Down = 260
 B = 0
