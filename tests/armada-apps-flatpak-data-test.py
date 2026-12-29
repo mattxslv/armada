@@ -48,6 +48,12 @@ class AdoptFlatpakDataTest(unittest.TestCase):
         self.assertTrue((self.app / "data/duckstation/memcards/card1.mcd").exists())
         self.assertFalse((self.home / ".config/kdeglobals").exists())
 
+    def test_a_remaining_per_user_install_keeps_its_data(self):
+        write(self.app / "data/duckstation/memcards/card1.mcd")
+        (self.home / ".local/share/flatpak/app" / REF).mkdir(parents=True)
+        self.assertEqual(installers.adopt_flatpak_data(REF, ["data/duckstation"]), [])
+        self.assertTrue((self.app / "data/duckstation/memcards/card1.mcd").exists())
+
     def test_missing_flatpak_data_is_a_no_op(self):
         self.assertEqual(installers.adopt_flatpak_data(REF, ["data/duckstation"]), [])
         self.assertEqual(installers.adopt_flatpak_data(REF, None), [])

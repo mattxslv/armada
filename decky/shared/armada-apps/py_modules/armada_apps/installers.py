@@ -315,15 +315,27 @@ def uninstall_flatpak(ref, cancel):
         pass
 
 
+def _user_flatpak_installed(ref):
+    try:
+        os.close(userfs.open_user_path([".local", "share", "flatpak", "app", ref]))
+        return True
+    except FileNotFoundError:
+        return False
+    except (OSError, userfs.UnsafePathError):
+        return True  # unknown: leave the data alone
+
+
 def adopt_flatpak_data(ref, folders):
     """Move a removed Flatpak's own folders to where the replacement reads them; never overwrite."""
     from .catalog import FLATPAK_USER_DIRS
     moved = []
+    if folders and _user_flatpak_installed(ref):
+        return moved  # a per-user install still uses the data
     for item in folders or []:
         kind, name = item.split("/")
         try:
             src_fd = userfs.open_user_path([".var", "app", ref, kind])
-        except (FileNotFoundError, NotADirectoryError, userfs.UnsafePathError):
+        except (OSError, userfs.UnsafePathError):
             continue
         try:
             try:
