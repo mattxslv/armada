@@ -206,6 +206,9 @@ def download_to(fh, url, cancel, progress):
             fh.write(chunk)
             done += len(chunk)
             progress(done, total)
+    # read() returns b"" when the server closes early; most AppImages have no checksum to catch it.
+    if total and done != total:
+        raise RuntimeError("Download incomplete ({} of {} bytes)".format(done, total))
 
 
 def _clean_output(raw):
