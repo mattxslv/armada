@@ -739,7 +739,8 @@ def markdown(sessions, errors, comparison):
                        f"{fmt(b.get('drain_pct_per_hour'), 3)} %/h ({b.get('drain_pct_basis', 'n/a')}); "
                        + (f"target {fmt(s['target_pct_per_hour'])} %/h met: {fmt(s['meets_target'])}"
                           if s['target_pct_per_hour'] is not None else 'no target set'))
-        residency = [f"{name} {fmt(item.get('sleep_pct_of_window'), 1)}%" for name, item in s['residency'].items()]
+        residency = [f"{name} {fmt(item.get('sleep_pct_of_window'), 1)}%" for name, item in s['residency'].items()
+                     if item.get('sleep_pct_of_window') is not None]
         if residency:
             out.append('Firmware residency of window: ' + ', '.join(residency))
         if s['wake']['candidates']:

@@ -362,6 +362,14 @@ class SleepAnalyzeTests(unittest.TestCase):
         self.assertFalse(comparison['mixed_configurations'])
         self.assertEqual(comparison['total_hours'], 2.0)
 
+    def test_markdown_lists_only_reported_residency(self):
+        sessions, _ = analyze.load_sessions([str(self.save(self.fixture().run()))])
+        sessions[0]['residency']['unreported'] = {'sleep_pct_of_window': None}
+        text = analyze.markdown(sessions, [], analyze.compare(sessions))
+        self.assertIn('aosd', text)
+        self.assertNotIn('unreported', text)
+        self.assertNotIn('n/a%', text)
+
     def test_mixed_configurations_are_called_out(self):
         f = self.fixture()
         first = f.run()
