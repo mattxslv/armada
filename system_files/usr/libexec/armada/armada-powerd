@@ -651,12 +651,19 @@ class ArmadaPower:
 
     def save_state(self):
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        STATE_FILE.write_text(
+        text = (
             f"profile={self.mode_profiles['game']}\n"
             f"desktop_profile={self.mode_profiles['desktop']}\n"
             f"gpu_level={self.gpu_level}\n"
             f"manual_gpu_clock={self.manual_gpu_clock}\n"
         )
+        # Replace atomically: boot and the plugin's fan tab read this file.
+        tmp = STATE_FILE.with_name(f".{STATE_FILE.name}.tmp")
+        try:
+            tmp.write_text(text)
+            os.replace(tmp, STATE_FILE)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def gpu_freqs(self):
         if not self.gpu:

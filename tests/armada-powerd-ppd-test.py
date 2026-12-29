@@ -46,6 +46,34 @@ class FakeConnection:
         return [args[0] for _path, _iface, name, args in self.signals if name == "ProfileReleased"]
 
 
+class StateFileTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.state = Path(work.name) / "powerd.state"
+        self.enterContext(patch.object(powerd, "STATE_FILE", self.state))
+        daemon = powerd.ArmadaPower.__new__(powerd.ArmadaPower)
+        daemon.mode_profiles = {"game": "performance", "desktop": "eco"}
+        daemon.gpu_level = "manual"
+        daemon.manual_gpu_clock = 900
+        self.daemon = daemon
+
+    def test_state_is_replaced_whole(self):
+        self.state.write_text("profile=balanced\n")
+        self.daemon.save_state()
+        self.assertEqual(self.state.read_text().splitlines(),
+                         ["profile=performance", "desktop_profile=eco", "gpu_level=manual", "manual_gpu_clock=900"])
+        self.assertEqual(sorted(p.name for p in self.state.parent.iterdir()), ["powerd.state"])
+
+    def test_failed_write_keeps_the_previous_state(self):
+        self.state.write_text("profile=balanced\n")
+        with patch.object(powerd.os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.daemon.save_state()
+        self.assertEqual(self.state.read_text(), "profile=balanced\n")
+        self.assertEqual(sorted(p.name for p in self.state.parent.iterdir()), ["powerd.state"])
+
+
 @unittest.skipUnless(GLib, "needs PyGObject (python3-gobject)")
 class PowerProfilesTest(unittest.TestCase):
     def setUp(self):
