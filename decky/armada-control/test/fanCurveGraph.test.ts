@@ -180,6 +180,19 @@ test("controller moves never stack a point onto its neighbour's temperature", ()
   assert.equal(last[0].pwm, 100);
 });
 
+test("PWM moves never reorder points that share a temperature", () => {
+  const app = setup();
+  app.setPoints([{ temp: 50, pwm: 100 }, { temp: 50, pwm: 120 }]);
+  app.root().onOKButton();
+  app.render();
+  for (let i = 0; i < 30; i++) {
+    app.root().onGamepadDirection(button(GamepadButton.DIR_UP));
+    if (app.writes.length) app.setPoints(app.writes.at(-1)!.map((point: any) => ({ ...point })));
+  }
+  const last = app.writes.at(-1)!;
+  assert.equal(JSON.stringify(last), JSON.stringify([{ temp: 50, pwm: 120 }, { temp: 50, pwm: 120 }]));
+});
+
 test("pointer drafts commit on release and cancellation never writes the draft", () => {
   const app = setup({ fitToDialog: true });
   const { cx, cy } = app.circles()[1].props;
