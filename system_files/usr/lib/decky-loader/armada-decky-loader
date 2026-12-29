@@ -137,13 +137,28 @@ def set_branch(branch, uid, gid):
     os.replace(tmp, SETTINGS)
 
 
+def private_dir(path, uid):
+    # O_NOFOLLOW only guards the last component; the directories themselves must be real.
+    if os.path.islink(path) or not os.path.isdir(path):
+        return False
+    return os.lstat(path).st_uid in (0, uid)
+
+
 def install(ui):
     source = Loader(os.path.join(BUNDLED, ui))
     if not source.exists:
         log(f"no bundled loader for the {ui} Steam UI")
         return
-    st = os.stat(HOMEBREW)
+    if not private_dir(HOMEBREW, os.lstat(HOMEBREW).st_uid):
+        log(f"refusing to install into {HOMEBREW}: not a plain directory")
+        return
+    st = os.lstat(HOMEBREW)
     os.makedirs(SERVICES, exist_ok=True)
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    for directory in (SERVICES, os.path.dirname(SETTINGS)):
+        if not private_dir(directory, st.st_uid):
+            log(f"refusing to install into {directory}: not a plain directory owned by the user")
+            return
     replace_file(source.path, LOADER, 0o755, st.st_uid, st.st_gid)
     replace_file(os.path.join(BUNDLED, ui, ".loader.version"), LOADER_VERSION, 0o644, st.st_uid, st.st_gid)
     # Decky offers any release whose tag differs from the installed one, even the other UI's.

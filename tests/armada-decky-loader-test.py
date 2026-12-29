@@ -237,8 +237,29 @@ def planted_links():
         env.close()
 
 
+def planted_directories():
+    for name in ("services", "settings"):
+        env = Env()
+        try:
+            env.steam("vite")
+            target = os.path.join(env.dir, "target")
+            os.makedirs(target)
+            path = os.path.join(env.homebrew, name)
+            shutil.rmtree(path, ignore_errors=True)
+            try:
+                os.symlink(target, path)
+            except OSError:
+                return
+            env.run("apply")
+            if os.listdir(target):
+                failures.append(f"apply wrote into a symlinked {name}: {os.listdir(target)}")
+        finally:
+            env.close()
+
+
 commands()
 planted_links()
+planted_directories()
 
 if failures:
     print("\n".join(f"FAIL: {f}" for f in failures), file=sys.stderr)
