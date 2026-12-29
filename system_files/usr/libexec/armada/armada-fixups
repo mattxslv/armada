@@ -88,10 +88,16 @@ def strip_compat_wildcard():
         if text.count("{") - new_text.count("{") != 1 or text.count("}") - new_text.count("}") != 1:
             validated = False
             continue
+        # The Steam config directory is user-writable; never open or chown through a planted link.
         tmp_path = path.with_name(f".{path.name}.armada-fixup")
-        tmp_path.write_text(new_text, encoding="utf-8", errors="surrogateescape")
-        os.chown(tmp_path, file_stat.st_uid, file_stat.st_gid)
-        os.chmod(tmp_path, stat.S_IMODE(file_stat.st_mode))
+        tmp_path.unlink(missing_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(tmp_path, flags, 0o600), "w", encoding="utf-8", errors="surrogateescape") as handle:
+            handle.write(new_text)
+            handle.flush()
+            os.fchown(handle.fileno(), file_stat.st_uid, file_stat.st_gid)
+            os.fchmod(handle.fileno(), stat.S_IMODE(file_stat.st_mode))
+            os.fsync(handle.fileno())
         os.replace(tmp_path, path)
         print('Removed legacy "0" CompatToolMapping wildcard')
     if not validated:
@@ -117,8 +123,15 @@ def migrate_sddm_autologin():
 
 def migrate_default_locale():
     # Updates keep this file because tmpfiles creates it. Only the fallback has quotes.
-    if LOCALE_CONF.read_text().endswith('\nLANG="C.UTF-8"\n'):
-        LOCALE_CONF.write_text("LANG=en_US.UTF-8\n")
+    try:
+        text = LOCALE_CONF.read_text(errors="surrogateescape")
+    except FileNotFoundError:
+        return
+    if text.endswith('\nLANG="C.UTF-8"\n'):
+        tmp = LOCALE_CONF.with_name(f".{LOCALE_CONF.name}.armada-fixup")
+        tmp.write_text("LANG=en_US.UTF-8\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, LOCALE_CONF)
         print("Changed the default language to en_US.UTF-8")
 
 

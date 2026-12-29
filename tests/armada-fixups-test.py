@@ -35,5 +35,37 @@ class DefaultLocaleTest(unittest.TestCase):
                 self.assertEqual(self.migrate(text), text)
 
 
+    def test_missing_locale_conf_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp) / "locale.conf"
+            with patch.object(fixups, "LOCALE_CONF", conf):
+                fixups.migrate_default_locale()
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
+class CompatWildcardTest(unittest.TestCase):
+    def test_planted_temp_link_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "config.vdf"
+            config.write_text('"Steam" { "0" { } }\n')
+            sentinel = root / "sentinel"
+            sentinel.write_text("untouched")
+            try:
+                (root / ".config.vdf.armada-fixup").symlink_to(sentinel)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            with patch.object(fixups, "STEAM_CONFIGS", (config,)), \
+                    patch.object(fixups, "FIXUP_STATE_DIR", root / "state"), \
+                    patch.object(fixups, "strip_compat_wildcard_block", lambda text: ('"Steam" { }\n', True)), \
+                    patch.object(fixups.os, "fchown", lambda *a: None, create=True), \
+                    patch.object(fixups.os, "fchmod", lambda *a: None, create=True):
+                fixups.strip_compat_wildcard()
+            self.assertEqual(sentinel.read_text(), "untouched")
+            self.assertEqual(config.read_text(), '"Steam" { }\n')
+            self.assertFalse((root / ".config.vdf.armada-fixup").exists())
+            self.assertTrue((root / "state/compat-wildcard-stripped-v2").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
