@@ -1,0 +1,33 @@
+#!/bin/bash
+# Unbind PCIe Wi-Fi across sleep on devices that set ARMADA_WIFI_SLEEP_UNBIND.
+# ath12k reloads its firmware during resume (~0.55 s on the Odin 3 Portal);
+# rebinding after wake moves that off the path to a lit screen.
+set -uo pipefail
+
+[[ "${2:-}" == suspend ]] || exit 0
+eval "$(/usr/libexec/armada/device-env 2>/dev/null)" || exit 0
+[[ "${ARMADA_WIFI_SLEEP_UNBIND:-}" == 1 ]] || exit 0
+
+sysfs_root=${ARMADA_SYSFS_ROOT:-/sys}
+state=${ARMADA_RUN_DIR:-/run/armada}/wifi-unbound
+case "${1:-}" in
+    pre)
+        rm -f -- "$state"
+        for link in "$sysfs_root"/bus/pci/drivers/ath1[12]k*/0000:*; do
+            [[ -e "$link" ]] || continue
+            drv="$(dirname -- "$link")" dev="$(basename -- "$link")"
+            mkdir -p -- "$(dirname -- "$state")" &&
+                printf '%s %s\n' "$drv" "$dev" >>"$state" &&
+                printf '%s\n' "$dev" >"$drv/unbind"
+        done
+        ;;
+    post)
+        [[ -r "$state" ]] || exit 0
+        while read -r drv dev; do
+            [[ -e "$drv/$dev" ]] || printf '%s\n' "$dev" >"$drv/bind" ||
+                printf 'armada-wifi-unbind: rebinding %s failed\n' "$dev" >&2
+        done <"$state"
+        rm -f -- "$state"
+        ;;
+esac
+exit 0

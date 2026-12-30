@@ -1,0 +1,57 @@
+name: Sync portal with Armada
+
+# Merges armada-os/armada main into this fork's portal branch and builds the
+# result. A merge conflict, or an upstream change to .github/workflows (which
+# GITHUB_TOKEN may not push), fails the run so the merge is done by hand.
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: portal-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository_owner != 'armada-os'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check out portal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: portal
+          fetch-depth: 0
+
+      - name: Merge upstream main
+        id: merge
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags https://github.com/armada-os/armada.git main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "Already up to date with armada-os/armada main."
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if git diff --quiet "$(git merge-base HEAD FETCH_HEAD)" FETCH_HEAD -- .github/workflows; then :; else
+            echo "::error::Upstream changed .github/workflows; merge armada-os/armada main into portal by hand."
+            exit 1
+          fi
+          if ! git merge --no-edit -m "Merge armada-os/armada main into portal" FETCH_HEAD; then
+            git diff --name-only --diff-filter=U | sed 's/^/::error::conflict: /'
+            exit 1
+          fi
+          git push origin HEAD:portal
+          echo "changed=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Build the image
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run build.yml --repo "${{ github.repository }}" --ref portal

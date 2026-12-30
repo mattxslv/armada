@@ -25,6 +25,15 @@
                     }
                 }
             ],
+            "ghcr.io/mattxslv/armada": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/etc/pki/containers/mattxslv.pub",
+                    "signedIdentity": {
+                        "type": "matchRepository"
+                    }
+                }
+            ],
             "": [
                 {
                     "type": "insecureAcceptAnything"

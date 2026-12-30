@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - staging
+      - portal
   workflow_dispatch:
 
 env:
