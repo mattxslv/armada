@@ -19,8 +19,7 @@ gamescope.config.known_displays.armada_retroid_vtdr6130_oled = {
         min_content_light_level = 0,
     },
     matches = function(display)
-        if (display.device_id == "retroid-pocket-6"
-            or display.device_id == "ayn-odin-3-portal")
+        if display.device_id == "retroid-pocket-6"
             and display.internal and not display.has_edid then
             return 6000
         end
