@@ -32,6 +32,38 @@ steam_uri() {
     LD_LIBRARY_PATH="$STEAM_DIR" "$STEAM_BIN" -ifrunning "steam://$1" >/dev/null 2>&1 || true
 }
 
+# A hard mute sounds like the audio was cut; fade over about 0.2 s, then mute
+# and put the level back so the unmute after sleep restores it.
+powerbutton_fade_out() {
+    local sink=$1 vol f
+    vol="$(wpctl get-volume "$sink" 2>/dev/null | sed -n 's/^Volume: \([0-9.]*\).*/\1/p')" || vol=
+    if [[ "$vol" =~ ^[0-9]+\.?[0-9]*$ ]]; then
+        for f in ${ARMADA_POWERBUTTON_FADE_STEPS:-0.7 0.5 0.33 0.2 0.1 0.04}; do
+            wpctl set-volume "$sink" "$(awk -v v="$vol" -v f="$f" 'BEGIN { printf "%.4f", v * f }')" || break
+            sleep "${ARMADA_POWERBUTTON_FADE_STEP_SEC:-0.025}"
+        done
+    fi
+    wpctl set-mute "$sink" 1 || return 1
+    [[ -n "$vol" ]] && wpctl set-volume "$sink" "$vol"
+    return 0
+}
+
+# Wake brings the sound back the same way, rising over about 0.2 s.
+powerbutton_fade_in() {
+    local sink=$1 vol f
+    vol="$(wpctl get-volume "$sink" 2>/dev/null | sed -n 's/^Volume: \([0-9.]*\).*/\1/p')" || vol=
+    if [[ ! "$vol" =~ ^[0-9]+\.?[0-9]*$ ]]; then
+        wpctl set-mute "$sink" 0
+        return
+    fi
+    wpctl set-volume "$sink" 0 && wpctl set-mute "$sink" 0
+    for f in ${ARMADA_POWERBUTTON_FADE_IN_STEPS:-0.04 0.1 0.2 0.33 0.5 0.7}; do
+        wpctl set-volume "$sink" "$(awk -v v="$vol" -v f="$f" 'BEGIN { printf "%.4f", v * f }')" || break
+        sleep "${ARMADA_POWERBUTTON_FADE_STEP_SEC:-0.025}"
+    done
+    wpctl set-volume "$sink" "$vol"
+}
+
 # Steam suspends about 2 s after the press; the game plays on behind the dark
 # screen until then. Muted until a suspend attempt completes, or 10 s.
 powerbutton_sleep_mute() {
@@ -43,14 +75,14 @@ powerbutton_sleep_mute() {
     sink="$(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n '1s/^id \([0-9]*\),.*/\1/p')"
     [[ -n "$sink" ]] || return 0
     { read -r ok <"$SUSPEND_STATS/success" && read -r fail <"$SUSPEND_STATS/fail"; } 2>/dev/null || return 0
-    wpctl set-mute "$sink" 1 || return 0
     (
         exec 3<&-
+        powerbutton_fade_out "$sink" || exit 0
         for _ in {1..40}; do
             sleep 0.25
             [[ "$(<"$SUSPEND_STATS/success")" != "$ok" || "$(<"$SUSPEND_STATS/fail")" != "$fail" ]] && break
         done 2>/dev/null
-        wpctl set-mute "$sink" 0
+        powerbutton_fade_in "$sink"
     ) &
 }
 
