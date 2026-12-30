@@ -28,7 +28,10 @@ INITIAL_KEYS = {
 }
 PROFILES_KEYS = {"power", "powerDefaults", "freqLimits"}
 CONTROLLER_KEYS = {"controllerType", "controllerTypes", "calibratedAt", "hasCalibration", "gyro"}
-DEVICE_KEYS = {"panelCalibrationSupported", "chargingFanPwm", "chargingFanSupported"}
+DEVICE_KEYS = {
+    "panelCalibrationSupported", "chargingFanPwm", "chargingFanSupported",
+    "chargePassthroughSupported", "chargePassthroughEnabled",
+}
 EXPERIMENTAL_KEYS = {
     "bottomScreenSupported", "bottomScreenEnabled", "bottomScreenBrightnessSupported",
     "bottomScreenActive", "bottomScreenBrightness", "bottomScreenBrightnessSync",
@@ -71,6 +74,7 @@ class ConfigLoadingTest(unittest.TestCase):
             "turnip_drivers": [{"id": "stable", "label": "Stable"}], "load_env_presets": [],
             "perf_info": {"cpuCount": 8}, "rgb_supported": False,
             "parse_power": self.power, "charging_fan_supported": True, "panel_calibration": {"supported": True},
+            "charge_passthrough": {"supported": True, "enabled": False},
             "factory_power_defaults": self.factory,
             "bottom_screen_status": {"supported": True, "brightness": 25, "active": False, "sync": True},
             "bottom_screen_enabled": True, "ssh_enabled": False, "mtp_enabled": False,
@@ -93,6 +97,7 @@ class ConfigLoadingTest(unittest.TestCase):
         self.probes["perf_info"].assert_called_once_with(self.env)
         for name in (
             "parse_power", "factory_power_defaults", "freq_limits", "os_version", "abl_version", "charging_fan_supported", "panel_calibration",
+            "charge_passthrough",
             "controller_type", "calibration_metadata", "inputplumber_targets", "gyro_state", "bottom_screen_status",
             "bottom_screen_enabled", "ssh_enabled", "mtp_enabled", "swipe_gestures_enabled",
             "desktop_mode", "desktop_modes", "sleep_modes",
@@ -103,7 +108,7 @@ class ConfigLoadingTest(unittest.TestCase):
         cases = (
             (config.build_profiles_config, PROFILES_KEYS, {"device_env", "freq_limits", "parse_power", "factory_power_defaults"}),
             (config.build_controller_config, CONTROLLER_KEYS, {"device_env", "controller_type", "calibration_metadata", "inputplumber_targets", "gyro_state"}),
-            (config.build_device_config, DEVICE_KEYS, {"parse_power", "charging_fan_supported", "panel_calibration"}),
+            (config.build_device_config, DEVICE_KEYS, {"parse_power", "charging_fan_supported", "panel_calibration", "charge_passthrough"}),
             (config.build_experimental_config, EXPERIMENTAL_KEYS, {
                 "device_env", "bottom_screen_status", "bottom_screen_enabled",
                 "swipe_gestures_enabled", "mtp_enabled", "desktop_mode", "desktop_modes", "sleep_modes",
@@ -127,6 +132,8 @@ class ConfigLoadingTest(unittest.TestCase):
         self.assertEqual(full["power"]["fan"]["charging_pwm"], "50")
         self.assertEqual(full["chargingFanPwm"], 50)
         self.assertTrue(full["chargingFanSupported"])
+        self.assertTrue(full["chargePassthroughSupported"])
+        self.assertFalse(full["chargePassthroughEnabled"])
         self.assertEqual(full["bottomScreenBrightness"], 25)
         self.assertEqual(full["tweaks"]["global"]["nice"], -1)
         self.assertEqual(full["tweaksDefaults"]["global"]["nice"], 0)

@@ -11,6 +11,7 @@ from .system import (
     freq_limits,
     gyro_state,
     mtp_enabled,
+    charge_passthrough,
     os_version,
     perf_info,
     panel_calibration,
@@ -85,10 +86,13 @@ def build_device_config(power=None):
         panel_supported = bool(panel_calibration().get("supported"))
     except (RuntimeError, OSError, ValueError):
         panel_supported = False
+    passthrough = charge_passthrough()
     return {
         "panelCalibrationSupported": panel_supported,
         "chargingFanPwm": int(power["fan"].get("charging_pwm", 0)),
         "chargingFanSupported": charging_fan_supported(),
+        "chargePassthroughSupported": passthrough["supported"],
+        "chargePassthroughEnabled": passthrough["enabled"],
     }
 
 

@@ -45,6 +45,7 @@ from armada_control.system import (
     get_sleep_logs_enabled,
     get_sleep_logs_status,
     set_mtp_enabled,
+    set_charge_passthrough,
     set_desktop_mode,
     set_gyro_enabled,
     set_gyro_orientation,
@@ -141,6 +142,9 @@ class Plugin:
 
     async def set_mtp_enabled(self, enabled):
         return await asyncio.to_thread(set_mtp_enabled, enabled)
+
+    async def set_charge_passthrough(self, enabled):
+        return await asyncio.to_thread(set_charge_passthrough, enabled)
 
     async def get_panel_calibration(self):
         return await asyncio.to_thread(panel_calibration)

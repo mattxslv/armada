@@ -2,7 +2,7 @@ import { toaster } from "@decky/api";
 import { PanelSection } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { getConfig, getDeviceConfig, setSleepMode as applySleepMode, setChargingFanPwm as applyChargingFanPwm } from "../backend";
+import { getConfig, getDeviceConfig, setSleepMode as applySleepMode, setChargingFanPwm as applyChargingFanPwm, setChargePassthrough as applyChargePassthrough } from "../backend";
 import { ConfigSection } from "../components/ConfigSection";
 import type { ConfigSectionState } from "../hooks/useConfigSection";
 import { hasDeviceConfig, hasExperimentalConfig } from "../lib/configSections";
@@ -16,6 +16,7 @@ import { percentToPwm, pwmToPercent } from "../lib/fanCurve";
 import type { Config } from "../types";
 
 const saveSleepMode = createConfigMutation("sleepMode", applySleepMode, { read: getConfig });
+const saveChargePassthrough = createConfigMutation("chargePassthroughEnabled", applyChargePassthrough, { read: getDeviceConfig });
 
 export function System({ config, setConfig, deviceState }: {
   config: Config;
@@ -72,22 +73,34 @@ export function System({ config, setConfig, deviceState }: {
 
   return <>
     <ConfigSection config={config} state={deviceState} loaded={hasDeviceConfig} compact>
-      {device => <>
+      {device => {
+        // SM8250 only sees charger changes on resume
+        const chargingFan = device.chargingFanSupported && config.cpuDeviceClass !== "SM8250";
+        return <>
         {device.panelCalibrationSupported && <PanelSection title={t("settings.display")}>
           <PanelCalibration supported={device.panelCalibrationSupported} />
         </PanelSection>}
-        {/* SM8250 only sees charger changes on resume */}
-        {device.chargingFanSupported && config.cpuDeviceClass !== "SM8250" && <PanelSection title={t("settings.charging")}>
-          <SliderEdit
+        {(chargingFan || device.chargePassthroughSupported) && <PanelSection title={t("settings.charging")}>
+          {device.chargePassthroughSupported && <ToggleRow
+            label={t("settings.chargePassthrough")}
+            description={t("settings.chargePassthroughDescription")}
+            value={device.chargePassthroughEnabled}
+            bottomSeparator={chargingFan ? "standard" : "none"}
+            onChange={(enabled) => saveChargePassthrough(config, setConfig, enabled, (error) => {
+              toaster.toast({ title: t("settings.chargePassthroughError"), body: String(error) });
+            })}
+          />}
+          {chargingFan && <SliderEdit
             label={t("settings.chargingFanSpeed")}
             value={pwmToPercent(device.chargingFanPwm)}
             renderValue={value => percent.format(value / 100)}
             bottomSeparator="none"
             min={0} max={100} step={1}
             onChange={(value) => setChargingFanPwm(percentToPwm(value))}
-          />
+          />}
         </PanelSection>}
-      </>}
+      </>;
+      }}
     </ConfigSection>
     {hasExperimentalConfig(config) && <PanelSection title={t("settings.sleepMode")}>
       <SectionDescription>{t("settings.sleepDescription")}</SectionDescription>

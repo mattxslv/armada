@@ -1,0 +1,96 @@
+#!/bin/bash
+# Pass-through charging: while external power is connected, hold the battery at
+# its plug-in level so the charger runs the system and the battery stays idle.
+# Usage: charge-passthrough status|enable|disable|apply
+set -uo pipefail
+
+sysfs=${ARMADA_SYSFS_ROOT:-/sys}/class/power_supply
+config=${ARMADA_CHARGING_CONFIG:-/etc/armada/charging.conf}
+saved=${ARMADA_CHARGING_SAVED:-/var/lib/armada/charge-thresholds}
+online_state=${ARMADA_RUN_DIR:-/run/armada}/charge-passthrough-online
+# qcom-battmgr firmware clamps the stop level to >= 55 and keeps start >= 50,
+# at least 5 below the stop level.
+MIN_END=55 GAP=5 MIN_START=50
+
+battery() {
+    local b
+    for b in "$sysfs"/*; do
+        [[ "$(cat "$b/type" 2>/dev/null)" == Battery &&
+            -e "$b/charge_control_end_threshold" && -e "$b/charge_control_start_threshold" ]] || continue
+        printf '%s\n' "$b"
+        return 0
+    done
+    return 1
+}
+
+external_online() {
+    local s
+    for s in "$sysfs"/*; do
+        case "$(cat "$s/type" 2>/dev/null)" in
+            USB|Mains|Wireless) [[ "$(cat "$s/online" 2>/dev/null)" == 1 ]] && return 0 ;;
+        esac
+    done
+    return 1
+}
+
+enabled() {
+    grep -qx 'passthrough=1' "$config" 2>/dev/null
+}
+
+set_thresholds() {
+    local b=$1 start=$2 end=$3
+    # Drop start first so the firmware never sees start >= end mid-update.
+    printf '%s\n' "$MIN_START" >"$b/charge_control_start_threshold" &&
+        printf '%s\n' "$end" >"$b/charge_control_end_threshold" &&
+        printf '%s\n' "$start" >"$b/charge_control_start_threshold"
+}
+
+hold() {
+    local b=$1 cap end
+    read -r cap <"$b/capacity" || return 1
+    [[ "$cap" =~ ^[0-9]+$ ]] || return 1
+    end=$(( cap < MIN_END ? MIN_END : cap > 100 ? 100 : cap ))
+    set_thresholds "$b" $((end - GAP)) "$end"
+}
+
+apply() {
+    local b now last=
+    enabled || return 0
+    b="$(battery)" || return 0
+    now=0
+    external_online && now=1
+    [[ -r "$online_state" ]] && read -r last <"$online_state"
+    [[ "$now" == "$last" ]] && return 0
+    if [[ "$now" == 1 ]]; then
+        hold "$b" || return 1
+    fi
+    mkdir -p -- "$(dirname -- "$online_state")" && printf '%s\n' "$now" >"$online_state"
+}
+
+case "${1:-}" in
+    status)
+        if battery >/dev/null; then supported=true; else supported=false; fi
+        if enabled; then on=true; else on=false; fi
+        printf '{"supported": %s, "enabled": %s}\n' "$supported" "$on"
+        ;;
+    enable)
+        b="$(battery)" || { echo "charge-passthrough: no battery charge control" >&2; exit 1; }
+        if [[ ! -s "$saved" ]]; then
+            mkdir -p -- "$(dirname -- "$saved")" &&
+                printf '%s %s\n' "$(<"$b/charge_control_start_threshold")" "$(<"$b/charge_control_end_threshold")" >"$saved"
+        fi
+        mkdir -p -- "$(dirname -- "$config")" && printf 'passthrough=1\n' >"$config" || exit 1
+        rm -f -- "$online_state"
+        apply
+        ;;
+    disable)
+        mkdir -p -- "$(dirname -- "$config")" && printf 'passthrough=0\n' >"$config" || exit 1
+        rm -f -- "$online_state"
+        b="$(battery)" || exit 0
+        start=$((100 - GAP)) end=100
+        [[ -r "$saved" ]] && read -r start end <"$saved"
+        set_thresholds "$b" "$start" "$end" && rm -f -- "$saved"
+        ;;
+    apply) apply ;;
+    *) echo "usage: charge-passthrough status|enable|disable|apply" >&2; exit 2 ;;
+esac

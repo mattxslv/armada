@@ -158,6 +158,18 @@ def set_mtp_enabled(enabled):
     return bool(call("set_mtp_enabled", enabled=bool(enabled)).get("enabled"))
 
 
+def charge_passthrough():
+    try:
+        status = call("get_charge_passthrough")
+    except (OSError, RuntimeError, ValueError):
+        return {"supported": False, "enabled": False}
+    return {"supported": bool(status.get("supported")), "enabled": bool(status.get("enabled"))}
+
+
+def set_charge_passthrough(enabled):
+    return bool(call("set_charge_passthrough", enabled=bool(enabled)).get("enabled"))
+
+
 def panel_tool(mode, *args, timeout=5):
     proc = run_cmd([PANEL_CALIBRATION, mode, *args], timeout=timeout)
     if proc is None or proc.returncode != 0:

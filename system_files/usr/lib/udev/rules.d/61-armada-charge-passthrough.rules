@@ -1,0 +1,1 @@
+SUBSYSTEM=="power_supply", ACTION=="add|change", RUN+="/usr/libexec/armada/charge-passthrough apply"

@@ -24,6 +24,7 @@ SOCKET = Path("/run/armada/control.sock")
 SESSION_SOCKET = Path(armada_perf.SESSION_SOCKET)
 ABL_VERSION_TOOL = "/usr/libexec/openabl-updater/abl-version"
 RGB_TOOL = "/usr/bin/armada-rgb"
+CHARGE_PASSTHROUGH_TOOL = "/usr/libexec/armada/charge-passthrough"
 ABL_PARTITIONS = (
     ("A", "/dev/disk/by-partlabel/abl_a"),
     ("B", "/dev/disk/by-partlabel/abl_b"),
@@ -470,6 +471,21 @@ def action_set_mtp_enabled(request):
 
 def action_get_mtp_enabled(request):
     return {"enabled": mtp_enabled()}
+
+
+def charge_passthrough_status():
+    out = subprocess.run([CHARGE_PASSTHROUGH_TOOL, "status"], check=True, capture_output=True, text=True, timeout=10).stdout
+    status = json.loads(out)
+    return {"supported": bool(status.get("supported")), "enabled": bool(status.get("enabled"))}
+
+
+def action_get_charge_passthrough(request):
+    return charge_passthrough_status()
+
+
+def action_set_charge_passthrough(request):
+    run([CHARGE_PASSTHROUGH_TOOL, "enable" if request.get("enabled") else "disable"], timeout=10)
+    return charge_passthrough_status()
 
 
 def available_sleep_modes():
@@ -1073,6 +1089,8 @@ ACTIONS = {
     "inputplumber_intercept": action_inputplumber_intercept,
     "set_ssh_enabled": action_set_ssh_enabled,
     "set_mtp_enabled": action_set_mtp_enabled,
+    "get_charge_passthrough": action_get_charge_passthrough,
+    "set_charge_passthrough": action_set_charge_passthrough,
     "set_bottom_screen_enabled": action_set_bottom_screen_enabled,
     "set_bottom_screen_brightness": action_set_bottom_screen_brightness,
     "set_bottom_screen_brightness_sync": action_set_bottom_screen_brightness_sync,
