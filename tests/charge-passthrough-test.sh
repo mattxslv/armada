@@ -12,48 +12,50 @@ ps="$tmp/sys/class/power_supply"
 bat="$ps/battery" usb="$ps/usb"
 mkdir -p "$bat" "$usb"
 echo Battery >"$bat/type"; echo USB >"$usb/type"
-echo 70 >"$bat/charge_control_start_threshold"; echo 80 >"$bat/charge_control_end_threshold"
+echo 13000000 >"$bat/constant_charge_current"; echo 13000000 >"$bat/constant_charge_current_max"
 echo 72 >"$bat/capacity"; echo 1 >"$usb/online"
 
 tool() {
-    ARMADA_SYSFS_ROOT="$tmp/sys" ARMADA_CHARGING_CONFIG="$tmp/etc/charging.conf" \
-        ARMADA_CHARGING_SAVED="$tmp/var/thresholds" ARMADA_RUN_DIR="$tmp/run" bash "$TOOL" "$@"
+    ARMADA_SYSFS_ROOT="$tmp/sys" ARMADA_CHARGING_CONFIG="$tmp/etc/charging.conf" bash "$TOOL" "$@"
 }
-thresholds() { echo "$(<"$bat/charge_control_start_threshold") $(<"$bat/charge_control_end_threshold")"; }
+current() { cat "$bat/constant_charge_current"; }
 
 [[ "$(tool status)" == '{"supported": true, "enabled": false}' ]]
 
-# Disabled: plug events change nothing.
+# Never configured: events leave the charger alone.
+echo 5000000 >"$bat/constant_charge_current"
 tool apply
-[[ "$(thresholds)" == "70 80" ]]
+[[ "$(current)" == 5000000 ]]
+echo 13000000 >"$bat/constant_charge_current"
 
-# Enabling while plugged in holds the current level.
+# Enabled and plugged in: the battery is idle.
 tool enable
 [[ "$(tool status)" == '{"supported": true, "enabled": true}' ]]
-[[ "$(thresholds)" == "67 72" ]]
-[[ "$(<"$tmp/var/thresholds")" == "70 80" ]]
+[[ "$(current)" == 0 ]]
 
-# Repeated events while still plugged in keep the hold where it was.
-echo 74 >"$bat/capacity"
-tool apply
-[[ "$(thresholds)" == "67 72" ]]
-
-# Unplug, drain, replug: hold at the new level; below 55 it charges to 55.
+# Unplugged: full current, ready for the next plug-in.
 echo 0 >"$usb/online"; tool apply
-echo 60 >"$bat/capacity"; echo 1 >"$usb/online"; tool apply
-[[ "$(thresholds)" == "55 60" ]]
-echo 0 >"$usb/online"; tool apply
-echo 30 >"$bat/capacity"; echo 1 >"$usb/online"; tool apply
-[[ "$(thresholds)" == "50 55" ]]
+[[ "$(current)" == 13000000 ]]
 
-# Disabling restores the thresholds saved at enable time.
+# Replugged (firmware resets the current): idle again.
+echo 1 >"$usb/online"; tool apply
+[[ "$(current)" == 0 ]]
+
+# Below the floor it charges, and stops again once the floor is reached.
+echo 15 >"$bat/capacity"; tool apply
+[[ "$(current)" == 13000000 ]]
+echo 20 >"$bat/capacity"; tool apply
+[[ "$(current)" == 0 ]]
+
+# Disabled: normal charging.
 tool disable
-[[ "$(thresholds)" == "70 80" ]]
-[[ ! -e "$tmp/var/thresholds" ]]
+[[ "$(current)" == 13000000 ]]
 [[ "$(tool status)" == '{"supported": true, "enabled": false}' ]]
+tool apply
+[[ "$(current)" == 13000000 ]]
 
-# No charge control: unsupported, and enable fails.
-rm "$bat/charge_control_end_threshold"
+# No charge current control: unsupported, and enable fails.
+rm "$bat/constant_charge_current"
 [[ "$(tool status)" == '{"supported": false, "enabled": false}' ]]
 ! tool enable 2>/dev/null
 

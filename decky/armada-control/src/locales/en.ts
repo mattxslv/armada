@@ -115,7 +115,7 @@ export const en = {
   "settings.chargingFanSpeed": "Min Fan Speed While Charging (%)",
   "settings.chargingFanSpeedError": "Could not change the charging fan speed",
   "settings.chargePassthrough": "Pass-Through Charging",
-  "settings.chargePassthroughDescription": "Run from the charger and hold the battery at its plug-in level (min. 55%) to reduce wear",
+  "settings.chargePassthroughDescription": "Run from the charger and leave the battery idle. Below 20% it charges to 20% first",
   "settings.chargePassthroughError": "Could not change pass-through charging",
   "settings.desktopMode": "Desktop Mode",
   "settings.usbFileTransfer": "USB File Transfer",

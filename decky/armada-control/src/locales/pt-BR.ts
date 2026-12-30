@@ -117,7 +117,7 @@ export const ptBR = {
   "settings.chargingFanSpeed": "Vel. mín. da ventoinha ao carregar (%)",
   "settings.chargingFanSpeedError": "Não foi possível alterar a velocidade da ventoinha ao carregar",
   "settings.chargePassthrough": "Carregamento direto",
-  "settings.chargePassthroughDescription": "Usa a energia do carregador e mantém a bateria no nível em que foi conectada (mín. 55%) para reduzir o desgaste",
+  "settings.chargePassthroughDescription": "Usa a energia do carregador e deixa a bateria em repouso. Abaixo de 20% carrega até 20% primeiro",
   "settings.chargePassthroughError": "Não foi possível alterar o carregamento direto",
   "settings.desktopMode": "Modo da área de trabalho",
   "settings.usbFileTransfer": "Transferência de arquivos por USB",

@@ -1,22 +1,19 @@
 #!/bin/bash
-# Pass-through charging: while external power is connected, hold the battery at
-# its plug-in level so the charger runs the system and the battery stays idle.
+# Pass-through charging: while external power is connected and the battery is
+# at or above the floor, set the charge current to 0 so the charger runs the
+# system and the battery stays idle.
 # Usage: charge-passthrough status|enable|disable|apply
 set -uo pipefail
 
 sysfs=${ARMADA_SYSFS_ROOT:-/sys}/class/power_supply
 config=${ARMADA_CHARGING_CONFIG:-/etc/armada/charging.conf}
-saved=${ARMADA_CHARGING_SAVED:-/var/lib/armada/charge-thresholds}
-online_state=${ARMADA_RUN_DIR:-/run/armada}/charge-passthrough-online
-# qcom-battmgr firmware clamps the stop level to >= 55 and keeps start >= 50,
-# at least 5 below the stop level.
-MIN_END=55 GAP=5 MIN_START=50
+FLOOR=${ARMADA_PASSTHROUGH_FLOOR:-20}
 
 battery() {
     local b
     for b in "$sysfs"/*; do
         [[ "$(cat "$b/type" 2>/dev/null)" == Battery &&
-            -e "$b/charge_control_end_threshold" && -e "$b/charge_control_start_threshold" ]] || continue
+            -e "$b/constant_charge_current" && -e "$b/constant_charge_current_max" ]] || continue
         printf '%s\n' "$b"
         return 0
     done
@@ -37,34 +34,23 @@ enabled() {
     grep -qx 'passthrough=1' "$config" 2>/dev/null
 }
 
-set_thresholds() {
-    local b=$1 start=$2 end=$3
-    # Drop start first so the firmware never sees start >= end mid-update.
-    printf '%s\n' "$MIN_START" >"$b/charge_control_start_threshold" &&
-        printf '%s\n' "$end" >"$b/charge_control_end_threshold" &&
-        printf '%s\n' "$start" >"$b/charge_control_start_threshold"
-}
-
-hold() {
-    local b=$1 cap end
-    read -r cap <"$b/capacity" || return 1
-    [[ "$cap" =~ ^[0-9]+$ ]] || return 1
-    end=$(( cap < MIN_END ? MIN_END : cap > 100 ? 100 : cap ))
-    set_thresholds "$b" $((end - GAP)) "$end"
+set_current() {
+    local b=$1 want=$2 now
+    read -r now <"$b/constant_charge_current" 2>/dev/null
+    [[ "$now" == "$want" ]] || printf '%s\n' "$want" >"$b/constant_charge_current"
 }
 
 apply() {
-    local b now last=
-    enabled || return 0
+    local b cap max
+    [[ -e "$config" ]] || return 0
     b="$(battery)" || return 0
-    now=0
-    external_online && now=1
-    [[ -r "$online_state" ]] && read -r last <"$online_state"
-    [[ "$now" == "$last" ]] && return 0
-    if [[ "$now" == 1 ]]; then
-        hold "$b" || return 1
+    read -r max <"$b/constant_charge_current_max" || return 1
+    read -r cap <"$b/capacity" 2>/dev/null || cap=0
+    if enabled && external_online && [[ "$cap" =~ ^[0-9]+$ ]] && (( cap >= FLOOR )); then
+        set_current "$b" 0
+    else
+        set_current "$b" "$max"
     fi
-    mkdir -p -- "$(dirname -- "$online_state")" && printf '%s\n' "$now" >"$online_state"
 }
 
 case "${1:-}" in
@@ -73,23 +59,15 @@ case "${1:-}" in
         if enabled; then on=true; else on=false; fi
         printf '{"supported": %s, "enabled": %s}\n' "$supported" "$on"
         ;;
-    enable)
-        b="$(battery)" || { echo "charge-passthrough: no battery charge control" >&2; exit 1; }
-        if [[ ! -s "$saved" ]]; then
-            mkdir -p -- "$(dirname -- "$saved")" &&
-                printf '%s %s\n' "$(<"$b/charge_control_start_threshold")" "$(<"$b/charge_control_end_threshold")" >"$saved"
+    enable|disable)
+        if [[ "$1" == enable ]]; then
+            battery >/dev/null || { echo "charge-passthrough: no battery charge current control" >&2; exit 1; }
+            value=1
+        else
+            value=0
         fi
-        mkdir -p -- "$(dirname -- "$config")" && printf 'passthrough=1\n' >"$config" || exit 1
-        rm -f -- "$online_state"
+        mkdir -p -- "$(dirname -- "$config")" && printf 'passthrough=%s\n' "$value" >"$config" || exit 1
         apply
-        ;;
-    disable)
-        mkdir -p -- "$(dirname -- "$config")" && printf 'passthrough=0\n' >"$config" || exit 1
-        rm -f -- "$online_state"
-        b="$(battery)" || exit 0
-        start=$((100 - GAP)) end=100
-        [[ -r "$saved" ]] && read -r start end <"$saved"
-        set_thresholds "$b" "$start" "$end" && rm -f -- "$saved"
         ;;
     apply) apply ;;
     *) echo "usage: charge-passthrough status|enable|disable|apply" >&2; exit 2 ;;

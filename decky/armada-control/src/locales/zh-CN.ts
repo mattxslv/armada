@@ -117,7 +117,7 @@ export const zhCN = {
   "settings.chargingFanSpeed": "充电时的最低风扇转速（%）",
   "settings.chargingFanSpeedError": "无法更改充电时风扇转速",
   "settings.chargePassthrough": "旁路充电",
-  "settings.chargePassthroughDescription": "由充电器直接供电，电池保持在插入时的电量（至少 55%），减少损耗",
+  "settings.chargePassthroughDescription": "由充电器直接供电，电池不充不放。电量低于 20% 时先充到 20%",
   "settings.chargePassthroughError": "无法更改旁路充电",
   "settings.desktopMode": "桌面模式",
   "settings.usbFileTransfer": "USB 文件传输",
