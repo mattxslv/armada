@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="177 162 670 357" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+  <g id="top-edge">
+    <path id="l2" d="M193 210C193 184 211 165 240 165C266 167 283 185 292 210Z"/>
+    <path id="r2" d="M830 210C830 184 812 165 783 165C757 167 740 185 731 210Z"/>
+    <path d="M292 210Q294 202 302 202H721Q729 202 731 210"/>
+    <path d="M189 228Q191 238 205 238H818Q832 238 834 228"/>
+    <rect id="l1" x="189" y="212" width="108" height="16" rx="7"/>
+    <rect id="r1" x="726" y="212" width="108" height="16" rx="7"/>
+    <rect id="volume" x="546" y="214.5" width="65" height="11" rx="5.5"/>
+    <rect id="power" x="631" y="211.5" width="42" height="17" rx="8.5"/>
+  </g>
+
+  <g id="front">
+    <path id="body" d="M828 313.6 L824.4 300.8 L821.9 294.8 L819.5 290.1 L816.5 285.8 L813.2 281.9 L809.4 278.4 L805.1 275.3 L799.6 272 L793.7 269.3 L780 264.7 L763.4 261.1 L744 258.7 L722.9 257.5 L698.1 257.1 L607.1 258 L548.7 257.8 L331.2 259.2 L306.3 259.8 L286.4 260.8 L270.2 262.5 L255.6 264.9 L243.5 267.8 L232.9 271.3 L224 275.3 L216.6 279.8 L210.2 285.3 L205.4 291 L201 298.3 L197.7 306.3 L195 315.9 L192.9 327.1 L191.8 338.7 L191.1 352.9 L190.9 384.1 L191.4 411.6 L192.5 428 L194.4 441.7 L196.3 449.3 L198.5 455.6 L201.2 461.6 L204.6 467.3 L208.4 472.7 L212.8 477.7 L217.6 482.3 L223.7 487.2 L230.2 491.5 L237 495.3 L244 498.6 L252.3 501.9 L268.4 506.6 L277.3 508.3 L286.4 509.6 L307.3 510.9 L342 511.2 L697.9 509.2 L728.8 508.1 L740.4 507 L751.7 505.1 L764.8 501.9 L777.5 497.5 L789.6 491.9 L800 485.6 L808.6 478.6 L815.4 471.4 L821 463.2 L825.3 454.3 L828.3 444.8 L830.3 434.8 L831.7 422.1 L832.4 406.7 L832.3 374.4 L831.7 343.4 L830.3 327Z"/>
+    <path id="face" d="M821.7 317 L818.2 304.5 L815.9 298.7 L813.5 294.2 L808.1 287 L804.5 283.6 L800.4 280.5 L796 277.9 L790.3 275.2 L777 270.8 L760.8 267.4 L742.9 265.3 L722.4 264.2 L698.4 263.9 L607.1 264.7 L548 264.5 L332.4 265.9 L307.1 266.5 L287.7 267.5 L272 269 L257.6 271.3 L246.9 273.7 L236.6 277.1 L227.9 281 L220.9 285.3 L214.9 290.7 L210.4 296.2 L206.9 302.4 L203.8 310.1 L201.2 319.5 L199.5 329.3 L198.4 340.6 L197.8 354.5 L197.7 383.7 L198.1 409.4 L199 425.5 L200.9 438.7 L202.4 445.1 L204.3 451.2 L206.8 457 L209.8 462.6 L213.4 467.8 L217.5 472.6 L222.1 477.1 L227.9 481.9 L233.3 485.5 L239.8 489.2 L246.7 492.5 L254.7 495.7 L270.5 500.2 L286.9 503 L307.4 504.2 L343.6 504.5 L698.9 502.4 L729 501.4 L740.3 500.3 L750.2 498.7 L763 495.5 L774.3 491.6 L785.1 486.6 L795.3 480.5 L802.9 474.5 L809.5 467.6 L815 459.7 L819.1 451 L822 441.7 L823.9 431.9 L825 420.6 L825.6 405.6 L825.6 377.6 L825 346.1 L823.8 330.2Z" stroke-width="1.5"/>
+    <rect id="screen" x="315.7" y="276" width="393.1" height="221.8" rx="1"/>
+
+    <g id="view">
+      <circle cx="286.9" cy="297.1" r="10.1"/>
+      <g class="armada-label" transform="translate(282.6 292.9) scale(0.3542)" stroke-width="4.2"><rect width="18" height="18" x="3" y="3" rx="2"/></g>
+    </g>
+    <g id="options">
+      <circle cx="736.2" cy="294.7" r="10.1"/>
+      <g class="armada-label" transform="translate(732.9 290.4) scale(0.3542)" stroke-width="4.2"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></g>
+    </g>
+    <circle cx="731.8" cy="320.1" r="1.4" stroke-width="1.5"/>
+
+    <g id="left-stick">
+      <circle cx="245.1" cy="331.7" r="27.8"/>
+      <circle cx="245.1" cy="331.7" r="19.2"/>
+      <circle cx="245.1" cy="331.7" r="13.4" stroke-width="1.5"/>
+    </g>
+    <g id="right-stick">
+      <circle cx="755.4" cy="395.5" r="27.8"/>
+      <circle cx="755.4" cy="395.5" r="19.2"/>
+      <circle cx="755.4" cy="395.5" r="13.4" stroke-width="1.5"/>
+    </g>
+
+    <g id="dpad">
+      <circle cx="269.6" cy="400.8" r="31.7" stroke-width="1.5"/>
+      <path id="dpad-up" d="M259 390.2V378.2Q259 376.8 260.5 376.8H278.7Q280.2 376.8 280.2 378.2V390.2L269.6 400.8Z"/>
+      <path id="dpad-right" d="M280.2 390.2H292.2Q293.6 390.2 293.6 391.7V409.9Q293.6 411.3 292.2 411.3H280.2L269.6 400.8Z"/>
+      <path id="dpad-down" d="M259 411.3V423.3Q259 424.8 260.5 424.8H278.7Q280.2 424.8 280.2 423.3V411.3L269.6 400.8Z"/>
+      <path id="dpad-left" d="M259 390.2H247Q245.6 390.2 245.6 391.7V409.9Q245.6 411.3 247 411.3H259L269.6 400.8Z"/>
+    </g>
+
+    <circle cx="779.4" cy="328.3" r="37.4" stroke-width="1.5"/>
+    <circle id="face-north" cx="779.4" cy="306.2" r="11.5"/>
+    <circle id="face-east" cx="801.4" cy="328.3" r="11.5"/>
+    <circle id="face-south" cx="779.4" cy="350.4" r="11.5"/>
+    <circle id="face-west" cx="757.3" cy="328.3" r="11.5"/>
+    <g class="armada-label" fill="currentColor" stroke="none" font-family="Inter, sans-serif" font-size="13" font-weight="bold" text-anchor="middle">
+      <text x="779.4" y="311.2">Y</text>
+      <text x="801.4" y="333.3">B</text>
+      <text x="779.4" y="355.4">A</text>
+      <text x="757.3" y="333.3">X</text>
+    </g>
+
+    <g id="left-speaker" stroke-width="1.5">
+      <rect x="237.9" y="445.9" width="59" height="20.6" rx="10.3"/>
+      <path d="M246.6 461.7L249 451.2M251.8 461.7L254.2 451.2M257.1 461.7L259.5 451.2M262.4 461.7L264.8 451.2"/>
+    </g>
+    <g id="right-speaker" stroke-width="1.5">
+      <rect x="729" y="443.5" width="57.6" height="20.2" rx="10.1"/>
+      <path d="M760.2 458.9L762.6 448.3M765.4 458.9L767.8 448.3M770.7 458.9L773.1 448.3M776 458.9L778.4 448.3"/>
+    </g>
+
+    <g id="home">
+      <circle cx="287.4" cy="456.5" r="7.7"/>
+      <g class="armada-label" transform="translate(282.9 452) scale(0.3750)" stroke-width="4"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+    </g>
+    <g id="back">
+      <circle cx="739.5" cy="453.6" r="7.7"/>
+      <g class="armada-label" transform="translate(735 449.1) scale(0.3750)" stroke-width="4"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></g>
+    </g>
+
+    <g id="pointer" transform="translate(480 357) scale(2.5)" fill="currentColor" stroke="none">
+      <path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>
+    </g>
+
+    <g id="paddles" class="armada-back" stroke-dasharray="3 5">
+      <ellipse id="paddle-left" cx="346" cy="398" rx="15" ry="24" transform="rotate(20 346 398)"/>
+      <ellipse id="paddle-right" cx="678" cy="398" rx="15" ry="24" transform="rotate(-20 678 398)"/>
+    </g>
+    <g class="armada-back" fill="currentColor" stroke="none" font-family="Inter, sans-serif" font-size="11" text-anchor="middle">
+      <text x="346" y="402">L4</text>
+      <text x="678" y="402">R4</text>
+    </g>
+  </g>
+</svg>
