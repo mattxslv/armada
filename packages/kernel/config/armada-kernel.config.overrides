@@ -224,6 +224,7 @@ CONFIG_PERF_EVENTS=y
 CONFIG_BPF_EVENTS=y
 CONFIG_PM_DEBUG=y
 CONFIG_PM_SLEEP_DEBUG=y
+CONFIG_PM_ADVANCED_DEBUG=y              # exposes power/async so udev can resume slow devices in parallel
 CONFIG_DYNAMIC_DEBUG=y                  # armada-sleep-debug enables TSENS messages on demand
 CONFIG_NTSYNC=y                              # Proton NT sync; off in arm64 defconfig
 CONFIG_LRU_GEN=y
