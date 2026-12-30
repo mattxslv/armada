@@ -27,15 +27,15 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 sorted() { printf '%s\n' "$@" | sort | tr '\n' ' '; }
 
 powerbutton_fade_out 52
-[[ "$(sorted "${LOG[@]}")" == "$(sorted 70=0.4500 71=0.5625 70=0.2000 71=0.2500 70=0.0500 71=0.0625 "mute 1")" ]] ||
+[[ "$(sorted "${LOG[@]}")" == "$(sorted 70=0.4500 71=0.5625 70=0.2000 71=0.2500 70=0.0500 71=0.0625 70=0 71=0)" ]] ||
     fail "fade out: ${LOG[*]}"
-[[ "${LOG[-1]}" == "mute 1" ]] || fail "sink muted before the fade ended"
+[[ "${LOG[-1]}" == 7?=0 && "${LOG[-2]}" == 7?=0 ]] || fail "streams silenced before the fade ended"
 [[ "${VOL[52]}" == 0.40 ]] || fail "sink volume changed"
 
 LOG=()
 powerbutton_fade_in 52
-[[ "${LOG[2]}" == "mute 0" ]] || fail "unmuted before the streams were silent: ${LOG[*]}"
-[[ "${VOL[70]}" == 0.80 && "${VOL[71]}" == 1.00 && "${VOL[52]}" == 0.40 && "$MUTED" == 0 ]] ||
+[[ " ${LOG[*]} " != *" mute "* ]] || fail "the sink was muted or unmuted: ${LOG[*]}"
+[[ "${VOL[70]}" == 0.80 && "${VOL[71]}" == 1.00 && "${VOL[52]}" == 0.40 ]] ||
     fail "levels after fade in: ${VOL[*]}"
 [[ " ${LOG[*]} " == *" 70=0.0500 "*" 70=0.2000 "*" 70=0.4500 "*" 70=0.80 "* ]] || fail "fade in: ${LOG[*]}"
 
@@ -46,11 +46,11 @@ LOG=()
 powerbutton_fade_in 52
 [[ " ${LOG[*]} " != *" 71="* && "${VOL[70]}" == 0.80 ]] || fail "gone stream: ${LOG[*]}"
 
-# Nothing playing: mute and unmute only.
+# Nothing playing: the sink is left alone, so Steam's sleep and wake sounds play.
 STREAMS=""
 LOG=()
 powerbutton_fade_out 52
 powerbutton_fade_in 52
-[[ "${LOG[*]}" == "mute 1 mute 0" ]] || fail "silent: ${LOG[*]}"
+(( ${#LOG[@]} == 0 )) || fail "silent: ${LOG[*]}"
 
 echo "powerbutton fade test passed"

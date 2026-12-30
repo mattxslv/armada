@@ -94,6 +94,15 @@ case "${1:-}" in
         [[ -s "$saved" ]] || exit 0
         mkdir -p -- "$run" && : >"$stop"
         exec 9>"$lock" && flock -w 2 9
+        # Steam draws again only once logind reports the sleep over; until
+        # then the lights would lead the screen of its sleep animation.
+        for (( w = 0; w < ${ARMADA_WAKE_WAIT_STEPS:-50}; w++ )); do
+            [[ "$("${ARMADA_BUSCTL:-busctl}" get-property org.freedesktop.login1 /org/freedesktop/login1 \
+                org.freedesktop.login1.Manager PreparingForSleep 2>/dev/null)" == "b true" ]] || break
+            "$nap" 0.02
+        done
+        # With the screen (46-armada-wake-fade).
+        (( w )) && "$nap" "${ARMADA_WAKE_REDRAW_SEC:-0.05}"
         # The screen's curve and length (46-armada-wake-fade: 10 steps of
         # 33 ms), 1 - (1 - x)^2, in twice the steps for the low levels.
         steps=${ARMADA_LIGHT_FADE_IN_STEPS:-20}

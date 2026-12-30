@@ -91,8 +91,10 @@ case "$mode" in
         [[ -r "$state" ]] || exit 0
         # Post hooks finish before user.slice thaws; rebinding here would hold
         # Steam frozen for the firmware load.
-        "${ARMADA_SYSTEMD_RUN:-systemd-run}" --no-block --quiet --collect --unit=armada-wifi-rebind \
-            /bin/bash "$(readlink -f -- "$0")" rebind >/dev/null 2>&1 || rebind
+        # In the background: right after a long sleep systemd can take
+        # seconds to answer while it catches up, and post hooks hold the wake.
+        { "${ARMADA_SYSTEMD_RUN:-systemd-run}" --no-block --quiet --collect --unit=armada-wifi-rebind \
+            /bin/bash "$(readlink -f -- "$0")" rebind || rebind; } >/dev/null 2>&1 &
         ;;
     rebind) rebind ;;
 esac

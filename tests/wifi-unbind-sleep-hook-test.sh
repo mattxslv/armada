@@ -50,11 +50,17 @@ EOF
 chmod +x "$tmp/systemd-run" "$bin"/*
 export LOG="$tmp/log"
 
+# post rebinds in the background; the lock on fd 9 passes to that child, so
+# taking it again waits for it.
 run_hook() {
     : >"$drv/unbind"; : >"$drv/bind"; : >"$LOG"
-    PATH="$bin:$PATH" ARMADA_SYSTEMD_RUN="${SYSTEMD_RUN:-$tmp/systemd-run}" \
-        ARMADA_DEVICE_ENV="$tmp/device-env" ARMADA_SYSFS_ROOT="$tmp/sys" ARMADA_RUN_DIR="$tmp/run" \
-        bash "$HOOK" "$@"
+    (
+        exec 9>"$tmp/hook.lock" && flock 9
+        PATH="$bin:$PATH" ARMADA_SYSTEMD_RUN="${SYSTEMD_RUN:-$tmp/systemd-run}" \
+            ARMADA_DEVICE_ENV="$tmp/device-env" ARMADA_SYSFS_ROOT="$tmp/sys" ARMADA_RUN_DIR="$tmp/run" \
+            bash "$HOOK" "$@"
+    )
+    flock "$tmp/hook.lock" true
 }
 
 # Disabled devices are left alone.

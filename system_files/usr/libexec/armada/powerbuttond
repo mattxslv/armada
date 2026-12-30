@@ -34,10 +34,10 @@ steam_uri() {
 }
 
 # A hard mute sounds like the audio was cut. Fade each playing game stream
-# over about a second (each wpctl call adds ~15 ms to its step), then mute the
-# sink; wake unmutes and fades the streams back. Streams, not the sink: Steam
-# shows its volume overlay for every sink volume change. Steam's own UI sounds
-# (its sleep sound among them) and its recording group are left alone.
+# over about a second (each wpctl call adds ~15 ms to its step) to silence;
+# wake fades them back. Streams, not the sink: Steam shows its volume overlay
+# for every sink volume change, and a muted sink cuts Steam's own sleep and
+# wake sounds, which (with its recording group) are left alone.
 FADE_STEPS="${ARMADA_POWERBUTTON_FADE_STEPS:-16}"
 FADE_STEP_SEC="${ARMADA_POWERBUTTON_FADE_STEP_SEC:-0.045}"
 declare -A FADE_STREAMS=()
@@ -83,8 +83,11 @@ powerbutton_fade_out() {
         vol="$(node_volume "$id")" || vol=
         [[ "$vol" =~ ^[0-9]+\.?[0-9]*$ ]] && FADE_STREAMS[$id]=$vol
     done
-    (( ${#FADE_STREAMS[@]} )) && fade_streams out
-    wpctl set-mute "$sink" 1 || return 1
+    (( ${#FADE_STREAMS[@]} )) || return 0
+    fade_streams out
+    for id in "${!FADE_STREAMS[@]}"; do
+        wpctl set-volume "$id" 0 2>/dev/null
+    done
     return 0
 }
 
@@ -93,7 +96,6 @@ powerbutton_fade_in() {
     for id in "${!FADE_STREAMS[@]}"; do
         wpctl set-volume "$id" 0 2>/dev/null || unset "FADE_STREAMS[$id]"
     done
-    wpctl set-mute "$sink" 0
     (( ${#FADE_STREAMS[@]} )) || return 0
     fade_streams in
     for id in "${!FADE_STREAMS[@]}"; do

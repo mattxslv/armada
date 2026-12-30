@@ -2,7 +2,11 @@
 # A charger unplugged during sleep sends no power_supply event, so UPower and
 # Steam keep reporting external power after wake.
 # The trigger takes ~200 ms and post hooks hold user space frozen, so it runs
-# outside the sleep service.
+# outside the sleep service, and in the background: right after a long sleep
+# systemd can take seconds to answer while it catches up.
 [[ "${1:-}" == post ]] || exit 0
-"${ARMADA_SYSTEMD_RUN:-systemd-run}" --no-block --quiet --collect     "${ARMADA_UDEVADM:-udevadm}" trigger --action=change --subsystem-match=power_supply >/dev/null 2>&1 ||
-    "${ARMADA_UDEVADM:-udevadm}" trigger --action=change --subsystem-match=power_supply >/dev/null 2>&1 || true
+{
+    "${ARMADA_SYSTEMD_RUN:-systemd-run}" --no-block --quiet --collect \
+        "${ARMADA_UDEVADM:-udevadm}" trigger --action=change --subsystem-match=power_supply ||
+        "${ARMADA_UDEVADM:-udevadm}" trigger --action=change --subsystem-match=power_supply || true
+} >/dev/null 2>&1 &
