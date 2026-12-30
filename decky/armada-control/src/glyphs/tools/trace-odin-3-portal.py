@@ -69,7 +69,10 @@ face = max(cs, key=cv2.contourArea)
 shell = cv2.dilate(plate, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (29, 29)))
 cs, _ = cv2.findContours(shell, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
 outer = max(cs, key=cv2.contourArea)
-print("face bbox", cv2.boundingRect(face), "outer bbox", cv2.boundingRect(outer))
+bx, by, bw, bh = cv2.boundingRect(outer)
+# The screen is centred in the body; the render's sits a few pixels low.
+SW, SH = 1281 - 462, 626 - 164
+SX, SY = bx + (bw - SW) / 2, by + (bh - SH) / 2
 
 
 def circle(cx, cy, r, extra=""):
@@ -164,8 +167,7 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="177 162 670 357" fill
 {TOP_EDGE}
   <g id="front">
     <path id="body" d="{path_from_contour(outer)}"/>
-    <path id="face" d="{path_from_contour(face)}" stroke-width="1.5"/>
-    {rect(462, 164, 1281, 626, 2).replace("<rect", '<rect id="screen"')}
+    {rect(SX, SY, SX + SW, SY + SH, 2).replace("<rect", '<rect id="screen"')}
 
     <g id="view">
       {circle(402, 208, 21)}
