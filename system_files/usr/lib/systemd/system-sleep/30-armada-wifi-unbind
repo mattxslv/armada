@@ -1,11 +1,9 @@
 #!/bin/bash
-# Unbind PCIe Wi-Fi across sleep on devices that set ARMADA_WIFI_SLEEP_UNBIND.
-# ath12k reloads its firmware during resume (~0.55 s on the Odin 3 Portal);
-# rebinding after wake moves that off the path to a lit screen.
+# ath12k reloads firmware in resume (~0.55 s); rebinding after wake keeps it off the wake path.
 set -uo pipefail
 
 [[ "${2:-}" == suspend ]] || exit 0
-eval "$(/usr/libexec/armada/device-env 2>/dev/null)" || exit 0
+eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}" 2>/dev/null)" || exit 0
 [[ "${ARMADA_WIFI_SLEEP_UNBIND:-}" == 1 ]] || exit 0
 
 sysfs_root=${ARMADA_SYSFS_ROOT:-/sys}
