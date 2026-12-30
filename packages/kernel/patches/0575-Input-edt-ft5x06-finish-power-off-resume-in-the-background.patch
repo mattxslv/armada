@@ -1,0 +1,125 @@
+From: mattxslv <79420609+mattxslv@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Input: edt-ft5x06 - finish power-off resume in the background
+
+In power-off suspend mode, resume powers the controller and then sleeps
+300 ms for it to boot before restoring its registers and irq. Device
+resume waits for every device, so this held the whole system, and the
+display, for 314 ms on every wake on the Odin 3 Portal.
+
+Power the controller and release reset in resume as before, then restore
+the registers and irq from delayed work once the 300 ms have passed.
+Touch is ready at the same moment it was; nothing waits for it.
+
+A suspend before the work runs cancels it and powers the controller off
+without the hibernate command, which a booting controller cannot take.
+
+---
+ drivers/input/touchscreen/edt-ft5x06.c | 39 ++++++++++++++++++++++++++++------
+ 1 file changed, 33 insertions(+), 6 deletions(-)
+
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -32,6 +32,7 @@
+ #include <linux/regulator/consumer.h>
+ #include <linux/slab.h>
+ #include <linux/uaccess.h>
++#include <linux/workqueue.h>
+ 
+ #include <linux/unaligned.h>
+ 
+@@ -149,6 +150,9 @@ struct edt_ft5x06_ts_data {
+ 	unsigned int header_errors;
+ 	bool no_regmap_bulk_read;
+ 	bool drop_unused;
++
++	/* Finishes a power-off resume once the controller has booted. */
++	struct delayed_work resume_work;
+ };
+ 
+ struct edt_i2c_chip_data {
+@@ -1154,6 +1158,8 @@ static void edt_ft5x06_disable_regulators(void *arg)
+ 	regulator_disable(data->iovcc);
+ }
+ 
++static void edt_ft5x06_ts_resume_work(struct work_struct *work);
++
+ static int edt_ft5x06_ts_probe(struct i2c_client *client)
+ {
+ 	const struct i2c_device_id *id = i2c_client_get_device_id(client);
+@@ -1288,6 +1294,7 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client)
+ 	}
+ 
+ 	mutex_init(&tsdata->mutex);
++	INIT_DELAYED_WORK(&tsdata->resume_work, edt_ft5x06_ts_resume_work);
+ 	tsdata->client = client;
+ 	tsdata->input = input;
+ 	tsdata->factory_mode = false;
+@@ -1392,6 +1399,7 @@ static void edt_ft5x06_ts_remove(struct i2c_client *client)
+ {
+ 	struct edt_ft5x06_ts_data *tsdata = i2c_get_clientdata(client);
+ 
++	cancel_delayed_work_sync(&tsdata->resume_work);
+ 	edt_ft5x06_ts_teardown_debugfs(tsdata);
+ }
+ 
+@@ -1408,6 +1416,13 @@ static int edt_ft5x06_ts_suspend(struct device *dev)
+ 	if (tsdata->suspend_mode == EDT_PMODE_NOT_SUPPORTED)
+ 		return 0;
+ 
++	/*
++	 * Suspended again before the controller finished booting: its irq is
++	 * still disabled and it cannot take the hibernate command yet.
++	 */
++	if (cancel_delayed_work_sync(&tsdata->resume_work))
++		goto power_off;
++
+ 	/* Enter hibernate mode. */
+ 	ret = regmap_write(tsdata->regmap, PMOD_REGISTER_OPMODE,
+ 			   PMOD_REGISTER_HIBERNATE);
+@@ -1425,6 +1440,7 @@ static int edt_ft5x06_ts_suspend(struct device *dev)
+ 	 */
+ 	disable_irq(tsdata->client->irq);
+ 
++power_off:
+ 	gpiod_set_value_cansleep(reset_gpio, 1);
+ 	usleep_range(1000, 2000);
+ 
+@@ -1438,6 +1454,18 @@ static int edt_ft5x06_ts_suspend(struct device *dev)
+ 	return 0;
+ }
+ 
++static void edt_ft5x06_ts_resume_work(struct work_struct *work)
++{
++	struct edt_ft5x06_ts_data *tsdata =
++		container_of(to_delayed_work(work), struct edt_ft5x06_ts_data, resume_work);
++
++	edt_ft5x06_restore_reg_parameters(tsdata);
++	enable_irq(tsdata->client->irq);
++
++	if (tsdata->factory_mode && edt_ft5x06_factory_mode(tsdata))
++		dev_err(&tsdata->client->dev, "Failed to restore factory mode\n");
++}
++
+ static int edt_ft5x06_ts_resume(struct device *dev)
+ {
+ 	struct i2c_client *client = to_i2c_client(dev);
+@@ -1482,13 +1510,12 @@ static int edt_ft5x06_ts_resume(struct device *dev)
+ 
+ 		usleep_range(1000, 2000);
+ 		gpiod_set_value_cansleep(reset_gpio, 0);
+-		msleep(300);
+ 
+-		edt_ft5x06_restore_reg_parameters(tsdata);
+-		enable_irq(tsdata->client->irq);
+-
+-		if (tsdata->factory_mode)
+-			ret = edt_ft5x06_factory_mode(tsdata);
++		/*
++		 * The controller takes 300 ms to boot. Finish in the background
++		 * so the rest of the system, and the display, need not wait.
++		 */
++		schedule_delayed_work(&tsdata->resume_work, msecs_to_jiffies(300));
+ 	} else {
+ 		struct gpio_desc *wake_gpio = tsdata->wake_gpio;
+ 

@@ -390,3 +390,5 @@
 1316-input-himax-support-vdd-and-label.patch
 1317-input-rsinput-add-digital-triggers.patch
 1318-input-aw86927-support-the-aw8692x-family-and-vendor-waveform-libraries.patch
+0575-Input-edt-ft5x06-finish-power-off-resume-in-the-background.patch
+0576-input-rsinput-restart-the-mcu-in-the-background-on-resume.patch

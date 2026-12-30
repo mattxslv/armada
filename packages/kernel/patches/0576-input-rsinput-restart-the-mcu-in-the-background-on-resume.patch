@@ -1,0 +1,95 @@
+From: mattxslv <79420609+mattxslv@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:00:00 +0000
+Subject: [PATCH] input: rsinput: restart the MCU in the background on resume
+
+rsinput_init_commands() powers the MCU and walks its handshake with
+320 ms of sleeps. Run from resume, it held the whole system, and the
+display, for 310 ms on every wake on the Odin 3 Portal.
+
+Queue it as work instead. The gamepad reports again about 320 ms after
+resume, as before, but nothing waits for it. Suspend cancels a restart
+that has not started, leaving the MCU off as the rest of suspend expects,
+and waits for one in progress.
+
+---
+ drivers/input/joystick/rsinput.c | 30 +++++++++++++++++++++++++++++-
+ 1 file changed, 29 insertions(+), 1 deletion(-)
+
+--- a/drivers/input/joystick/rsinput.c
++++ b/drivers/input/joystick/rsinput.c
+@@ -149,6 +149,8 @@ struct rsinput_driver {
+     size_t rx_len;
+     uint8_t sequence_number;
+     struct work_struct rumble_work;
++    /* Powers the MCU back up after system sleep; it takes about 320 ms. */
++    struct work_struct resume_work;
+     int rumble_effect_id;
+     int rumble_val;
+ };
+@@ -496,6 +498,8 @@ static int rsinput_rumble_play(struct input_dev *dev, int effect_id, int val)
+     return 0;
+ }
+ 
++static void rsinput_resume_work(struct work_struct *work);
++
+ static int rsinput_probe(struct serdev_device *serdev) {
+     struct rsinput_driver *drv;
+     u32 gamepad_bus = 0;
+@@ -688,6 +692,7 @@ static int rsinput_probe(struct serdev_device *serdev) {
+         return error;
+ 
+     serdev_device_set_client_ops(serdev, &rsinput_rx_ops);
++    INIT_WORK(&drv->resume_work, rsinput_resume_work);
+ 
+     error = rsinput_init_commands(drv);
+     if (error < 0) {
+@@ -707,6 +712,7 @@ static int rsinput_probe(struct serdev_device *serdev) {
+ static void rsinput_remove(struct serdev_device *serdev) {
+     struct rsinput_driver *drv = serdev_device_get_drvdata(serdev);
+ 
++    cancel_work_sync(&drv->resume_work);
+     serdev_device_close(serdev);
+     input_unregister_device(drv->input);
+     /* flush, not cancel: unregister queues the final rumble stop */
+@@ -731,6 +737,12 @@ static int rsinput_suspend(struct device *dev)
+     if (drv->rumble_work.func)
+         cancel_work_sync(&drv->rumble_work);
+ 
++    /*
++     * A resume that has not started powering the MCU leaves it off, which
++     * the steps below handle; one in progress is waited for.
++     */
++    cancel_work_sync(&drv->resume_work);
++
+     /*
+      * Stop continuous MCU reports before the UART suspends; otherwise the
+      * UART IRQ can be disabled as spurious. rsinput_resume() powers the
+@@ -755,11 +767,27 @@ static int rsinput_suspend(struct device *dev)
+     return 0;
+ }
+ 
++static void rsinput_resume_work(struct work_struct *work)
++{
++    struct rsinput_driver *drv =
++        container_of(work, struct rsinput_driver, resume_work);
++    int error;
++
++    error = rsinput_init_commands(drv);
++    if (error)
++        dev_err(&drv->serdev->dev, "Failed to restart MCU: %d\n", error);
++}
++
+ static int rsinput_resume(struct device *dev)
+ {
+     struct rsinput_driver *drv = dev_get_drvdata(dev);
+ 
+-    return rsinput_init_commands(drv);
++    /*
++     * The MCU handshake sleeps about 320 ms. Run it in the background so the
++     * rest of the system, and the display, need not wait for the gamepad.
++     */
++    schedule_work(&drv->resume_work);
++    return 0;
+ }
+ 
+ static DEFINE_SIMPLE_DEV_PM_OPS(rsinput_pm_ops, rsinput_suspend, rsinput_resume);

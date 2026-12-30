@@ -1437,3 +1437,9 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: https://github.com/Eterst/armada/blob/4cb4a03b19f630e4f39ca666f153a1d0aeb0760b/packages/kernel/patches/1308-drm-panel-vtdr6130-add-odin2portal.patch
   upstream: local
   notes: Removes a redundant comment from the panel descriptor patch.
+- `patches/0575-Input-edt-ft5x06-finish-power-off-resume-in-the-background.patch`
+  source: armada
+  upstream: local
+- `patches/0576-input-rsinput-restart-the-mcu-in-the-background-on-resume.patch`
+  source: armada
+  upstream: local
