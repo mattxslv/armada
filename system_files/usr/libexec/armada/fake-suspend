@@ -325,16 +325,20 @@ do_resume() {
     # Idempotent: a trap-fired resume after the explicit one is a no-op.
     [[ -f "$STATE_FLAG" ]] || return 0
     log "leaving fake suspend"
-    resume_runtime_pm
-    timeout 10 /usr/bin/armada-power resume || log "armada-power resume timed out"
-    # Radio suspend disabled until we can improve resume speed (currently takes 30+ seconds)
-    # resume_radios
+    # Screen first; gamescope lives in app.slice, so thaw before it. Clocks
+    # come back alongside, and the rest once the panel and lights fade in.
     unfreeze_processes
-    unblock_input
-    unmute_audio
-    # Screen first: the panel and stick lights fade in once it is on.
+    local power
+    { timeout 10 /usr/bin/armada-power resume || log "armada-power resume timed out"; } &
+    power=$!
     display_on
     lights_on
+    resume_runtime_pm
+    wait "$power"
+    # Radio suspend disabled until we can improve resume speed (currently takes 30+ seconds)
+    # resume_radios
+    unblock_input
+    unmute_audio
     rm -f "$STATE_FLAG"
     rm -rf "$SAVE_DIR"
 }
