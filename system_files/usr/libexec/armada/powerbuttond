@@ -12,6 +12,7 @@ PID_FILE="${ARMADA_POWERBUTTON_PID_FILE:-${USER_RUNTIME_DIR}/armada-powerbuttond
 LID_CLOSE_MARKER="${ARMADA_LID_CLOSE_MARKER:-${USER_RUNTIME_DIR}/armada-powerbuttond/lid-close-ms}"
 SLEEP_ANIMATION_SEC="${ARMADA_SLEEP_ANIMATION_SEC:-2.1}"
 SUSPEND_STATS="${ARMADA_SUSPEND_STATS:-/sys/power/suspend_stats}"
+FAKE_SUSPEND_FLAG="${ARMADA_FAKE_SUSPEND_FLAG:-/run/armada/fake-suspend.active}"
 
 log() { logger -t armada-powerbuttond -- "$*"; }
 source /usr/lib/armada/input-lib 2>/dev/null || true
@@ -114,10 +115,14 @@ powerbutton_sleep_mute() {
     (
         exec 3<&-
         powerbutton_fade_out "$sink" || exit 0
+        # Until the sleep starts (a real one moves suspend_stats, a hybrid one
+        # starts fake suspend) and then until fake suspend ends.
         for _ in {1..200}; do
             sleep 0.05
+            [[ -e "$FAKE_SUSPEND_FLAG" ]] && break
             [[ "$(<"$SUSPEND_STATS/success")" != "$ok" || "$(<"$SUSPEND_STATS/fail")" != "$fail" ]] && break
         done 2>/dev/null
+        while [[ -e "$FAKE_SUSPEND_FLAG" ]]; do sleep 0.05; done
         powerbutton_fade_in "$sink"
     ) &
 }

@@ -88,15 +88,20 @@ unmute_audio() {
     as_session wpctl set-mute "$sink" 0 2>/dev/null || true
 }
 
-# The watcher follows the screen as it dims and would turn the light back on.
-lights_off() {
-    systemctl stop armada-rgb-brightness-watch.service || true
-    timeout 5 /usr/bin/armada-rgb sleep || log "armada-rgb sleep failed"
+# The sleep hooks for the lights and the panel level: they blank on the way
+# down and fade back in on wake, as for a real sleep. Their post halves skip a
+# real sleep taken during a hybrid sleep (the fake state is still on); the
+# resume here runs them once the screen is back.
+SLEEP_HOOKS=${ARMADA_SLEEP_HOOK_DIR:-/usr/lib/systemd/system-sleep}
+fade_hooks() {
+    local h
+    for h in 45-armada-rgb 46-armada-wake-fade; do
+        [[ -x "$SLEEP_HOOKS/$h" ]] || continue
+        ARMADA_FAKE_RESUME=1 timeout 10 "$SLEEP_HOOKS/$h" "$1" suspend || log "$h $1 failed"
+    done
 }
-lights_on() {
-    timeout 5 /usr/bin/armada-rgb wake || log "armada-rgb wake failed"
-    systemctl start --no-block armada-rgb-brightness-watch.service || true
-}
+lights_off() { fade_hooks pre; }
+lights_on() { fade_hooks post; }
 
 radio_soft_blocked() {
     rfkill list "$1" 2>/dev/null | grep -q 'Soft blocked: yes'
@@ -191,9 +196,11 @@ block_input() {
 unblock_input() { pkill -9 -f 'evtest --grab' 2>/dev/null || true; }
 
 # Grab the power key and block until woken, so the wake press resumes us instead
-# of reaching logind/Steam.
+# of reaching logind/Steam. With a window ($1 seconds, 0 for none), returns 1
+# when it runs out unwoken.
 wait_for_wake() {
     rm -f "$WAKE_FLAG"
+    local window=${1:-0}
     local pdev t0 line lidwasclosed regrabs=0; pdev="$WAKE_DEV"; t0=$SECONDS
     # Clamshell: a closed lid blocks the power button (no waking in a bag); lid-open wakes.
     lidwasclosed=0; armada_lid_closed 2>/dev/null && lidwasclosed=1
@@ -202,6 +209,11 @@ wait_for_wake() {
         exec 3< <(evtest --grab "$pdev" 2>/dev/null)
         while true; do
             [[ -f "$WAKE_FLAG" ]] && { log "wake (flag)"; break; }
+            if (( window > 0 && SECONDS - t0 >= window )); then
+                exec 3<&-
+                log "no wake in ${window}s"
+                return 1
+            fi
             if armada_lid_closed 2>/dev/null; then
                 lidwasclosed=1
             elif (( lidwasclosed )); then
@@ -225,6 +237,7 @@ wait_for_wake() {
         log "no power device; waiting on wake flag"
         while :; do
             [[ -f "$WAKE_FLAG" ]] && break
+            (( window > 0 && SECONDS - t0 >= window )) && { log "no wake in ${window}s"; return 1; }
             if armada_lid_closed 2>/dev/null; then lidwasclosed=1
             elif (( lidwasclosed )); then break; fi
             sleep 0.5
@@ -319,8 +332,9 @@ do_resume() {
     unfreeze_processes
     unblock_input
     unmute_audio
-    lights_on
+    # Screen first: the panel and stick lights fade in once it is on.
     display_on
+    lights_on
     rm -f "$STATE_FLAG"
     rm -rf "$SAVE_DIR"
 }
@@ -331,10 +345,24 @@ case "${1:-sleep}" in
         # If killed (e.g. unit stopped / timeout), always resume so nothing is stranded.
         trap 'do_resume; exit 0' INT TERM
         do_suspend
-        wait_for_wake
+        if ! wait_for_wake "${ARMADA_FAKE_SUSPEND_WINDOW:-0}"; then
+            # Hybrid: real suspend follows from this state; let input wake it.
+            unblock_input
+            exit 3
+        fi
         do_resume
         trap - INT TERM
         ;;
+    # Hybrid, after the window: keep waiting in the fake state (no real suspend).
+    hold)
+        [[ -f "$STATE_FLAG" ]] || exit 0
+        trap 'do_resume; exit 0' INT TERM
+        WAKE_DEV="$(power_device || true)"
+        block_input
+        wait_for_wake 0
+        do_resume
+        ;;
+    finish) do_resume ;;
     wake|resume)  touch "$WAKE_FLAG" ;;
     toggle|power) if [[ -f "$STATE_FLAG" ]]; then touch "$WAKE_FLAG"; else exec "$0" sleep; fi ;;
     status)       [[ -f "$STATE_FLAG" ]] && echo "suspended" || echo "awake" ;;

@@ -71,7 +71,7 @@ if [[ -w "$sleep_config" ]] && grep -qx 'suspend_mode=deep' "$sleep_config"; the
 fi
 
 # Keep the kernel selection aligned with the saved preference after reboot.
-if [[ "${ARMADA_SUSPEND_MODE:-fake}" == "s2idle" ]]; then
+if [[ "${ARMADA_SUSPEND_MODE:-fake}" =~ ^(s2idle|hybrid)$ ]]; then
     if [[ -w "$mem_sleep" ]] && grep -qw s2idle "$mem_sleep"; then
         if ! echo s2idle >"$mem_sleep"; then
             echo "device-quirks: failed to select s2idle in $mem_sleep" >&2

@@ -11,27 +11,56 @@ if [[ "$mode" == "fake" ]]; then
     exec "$fake_suspend" sleep
 fi
 
+# hybrid: like a phone, sleep starts as fake suspend (screen off, apps frozen,
+# instant wake). Not woken within the window, it deepens into real suspend
+# from that state; fake-suspend exits 3 to say so.
+deepen=0
+if [[ "$mode" == "hybrid" ]]; then
+    window=${ARMADA_HYBRID_WINDOW_MIN:-5}
+    [[ "$window" =~ ^[0-9]+$ ]] || window=5
+    ARMADA_FAKE_SUSPEND_WINDOW=$(( window * 60 )) "$fake_suspend" sleep
+    rc=$?
+    (( rc == 3 )) || exit "$rc"
+    deepen=1
+    mode=s2idle
+fi
+# Without real suspend a deepening sleep goes on as fake suspend.
+fallback() {
+    if (( deepen )); then exec "$fake_suspend" hold; fi
+    exec "$fake_suspend" sleep
+}
+
 if [[ "$mode" != "s2idle" ]]; then
     echo "suspend-dispatch: invalid sleep mode $mode; using fake suspend" >&2
-    exec "$fake_suspend" sleep
+    fallback
 fi
 
 mem_sleep=${ARMADA_MEM_SLEEP_PATH:-/sys/power/mem_sleep}
 if [[ ! -w "$mem_sleep" ]] || ! grep -qw "$mode" "$mem_sleep"; then
     echo "suspend-dispatch: unsupported sleep mode $mode; using fake suspend" >&2
-    exec "$fake_suspend" sleep
+    fallback
 fi
 if ! echo "$mode" >"$mem_sleep"; then
     echo "suspend-dispatch: failed to select sleep mode $mode; using fake suspend" >&2
-    exec "$fake_suspend" sleep
+    fallback
 fi
 
 # Real suspend: prefer systemd-sleep so its sleep hooks and process freeze run.
-if [[ -n "${ARMADA_SYSTEMD_SLEEP:-}" ]]; then
-    exec "$ARMADA_SYSTEMD_SLEEP" suspend "$@"
+sleep_bin=${ARMADA_SYSTEMD_SLEEP:-}
+if [[ -z "$sleep_bin" ]]; then
+    for b in /usr/lib/systemd/systemd-sleep /lib/systemd/systemd-sleep; do
+        [[ -x "$b" ]] && { sleep_bin=$b; break; }
+    done
 fi
-for sleep_bin in /usr/lib/systemd/systemd-sleep /lib/systemd/systemd-sleep; do
-    [[ -x "$sleep_bin" ]] && exec "$sleep_bin" suspend "$@"
-done
+if (( deepen )); then
+    # The fake state (screen off, apps frozen) holds through the real sleep;
+    # leaving it afterwards brings the screen back.
+    trap '"$fake_suspend" finish; exit 0' INT TERM
+    if [[ -n "$sleep_bin" ]]; then "$sleep_bin" suspend "$@"; else echo mem > /sys/power/state; fi
+    exec "$fake_suspend" finish
+fi
+if [[ -n "$sleep_bin" ]]; then
+    exec "$sleep_bin" suspend "$@"
+fi
 # No systemd-sleep found: write the state directly rather than leave sleep dead.
 echo mem > /sys/power/state

@@ -20,6 +20,7 @@ SLEEP_LOG_HOOK = Path("/etc/armada/sleep-debug-hook")
 SLEEP_LOG_DROPIN = Path("/etc/systemd/system/systemd-suspend.service.d/90-armada-sleep-debug.conf")
 PANEL_CALIBRATION = "/usr/libexec/armada/panel-calibration"
 SLEEP_MODE_LABELS = {
+    "hybrid": "Quick wake",
     "s2idle": "Native",
     "fake": "Fake",
 }
@@ -265,7 +266,7 @@ def desktop_modes():
 
 def sleep_modes():
     advertised = {word.strip("[]") for word in read_text(MEM_SLEEP_PATH).split()}
-    modes = (["s2idle"] if "s2idle" in advertised else []) + ["fake"]
+    modes = (["hybrid", "s2idle"] if "s2idle" in advertised else []) + ["fake"]
     return [{"data": mode, "label": SLEEP_MODE_LABELS[mode]} for mode in modes]
 
 

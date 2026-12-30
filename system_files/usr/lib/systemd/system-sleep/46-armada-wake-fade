@@ -9,6 +9,10 @@
 set -uo pipefail
 
 [[ "${2:-}" == suspend ]] || exit 0
+# A real sleep inside a hybrid sleep wakes into the fake state (screen off);
+# fake-suspend runs the post half when it brings the screen back.
+[[ "${1:-}" == post && -z "${ARMADA_FAKE_RESUME:-}" && -e "${ARMADA_FAKE_SUSPEND_FLAG:-/run/armada/fake-suspend.active}" ]] &&
+    exit 0
 
 sysfs=${ARMADA_SYSFS_ROOT:-/sys}
 run=${ARMADA_RUN_DIR:-/run/armada}

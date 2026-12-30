@@ -212,6 +212,7 @@ assert plugin_system.set_bottom_screen_brightness_sync(True)
 
 plugin_system.MEM_SLEEP_PATH = control.MEM_SLEEP_PATH
 assert plugin_system.sleep_modes() == [
+    {"data": "hybrid", "label": "Quick wake"},
     {"data": "s2idle", "label": "Native"},
     {"data": "fake", "label": "Fake"},
 ]
@@ -222,6 +223,14 @@ assert control.action_set_sleep_mode({"value": "s2idle"}) == {"value": "s2idle"}
 assert control.MEM_SLEEP_PATH.read_text() == "s2idle\n"
 assert control.SLEEP_CONFIG.read_text() == (
     "future_sleep_setting=keep\nsuspend_mode=s2idle\n"
+)
+assert not control.NM_IGNORE_SLEEP.exists()
+
+control.MEM_SLEEP_PATH.write_text("s2idle [deep]\n")
+assert control.action_set_sleep_mode({"value": "hybrid"}) == {"value": "hybrid"}
+assert control.MEM_SLEEP_PATH.read_text() == "s2idle\n"
+assert control.SLEEP_CONFIG.read_text() == (
+    "future_sleep_setting=keep\nsuspend_mode=hybrid\n"
 )
 assert not control.NM_IGNORE_SLEEP.exists()
 
@@ -287,6 +296,13 @@ device_env "AYN Odin 2" fake
 printf 'suspend_mode = fake' >"$WORK/sleep.conf"
 device_env "AYN Odin 2" fake
 
+printf 'suspend_mode=hybrid\nhybrid_window_min=3\n' >"$WORK/sleep.conf"
+device_env "AYN Odin 2" hybrid
+env ARMADA_DEVICE_DIR="$ROOT/system_files/usr/lib/armada/devices" \
+    ARMADA_MODEL="AYN Odin 2" ARMADA_SLEEP_CONFIG="$WORK/sleep.conf" \
+    ARMADA_MEM_SLEEP_PATH="$WORK/mem_sleep" \
+    "$DEVICE_ENV" | grep -Fx 'ARMADA_HYBRID_WINDOW_MIN=3' >/dev/null
+
 rm -f "$WORK/sleep.conf"
 device_env "AYN Odin 2" s2idle
 device_env "Retroid Pocket 5" s2idle
@@ -297,6 +313,9 @@ printf 'suspend_mode=s2idle\n' >"$WORK/sleep.conf"
 device_env "Retroid Pocket 5" fake
 
 printf 'suspend_mode=deep\n' >"$WORK/sleep.conf"
+device_env "AYN Odin 2" fake
+
+printf 'suspend_mode=hybrid\n' >"$WORK/sleep.conf"
 device_env "AYN Odin 2" fake
 
 : >"$WORK/mem_sleep"
@@ -368,6 +387,34 @@ printf '[deep]\n' >"$WORK/mem_sleep"
 dispatch s2idle
 grep -x 'sleep' "$WORK/fake-sleep-call" >/dev/null
 [[ ! -e "$WORK/sleep-call" ]]
+
+# hybrid: fake suspend for the window; woken in it, no real suspend.
+printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'printf "ARMADA_SUSPEND_MODE=hybrid\\nARMADA_HYBRID_WINDOW_MIN=2\\n"' \
+    >"$WORK/device-env"
+printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'printf "%s %s\\n" "$*" "${ARMADA_FAKE_SUSPEND_WINDOW:-}" >>"$TEST_FAKE_SLEEP_CALL"' \
+    '[[ "$1" == sleep ]] && exit "${TEST_FAKE_RC:-0}"' \
+    'exit 0' \
+    >"$WORK/fake-suspend"
+printf '[s2idle] deep\n' >"$WORK/mem_sleep"
+dispatch hybrid
+[[ "$(<"$WORK/fake-sleep-call")" == "sleep 120" && ! -e "$WORK/sleep-call" ]]
+# Not woken: real suspend from the fake state, then leave it.
+TEST_FAKE_RC=3 dispatch hybrid
+[[ "$(<"$WORK/fake-sleep-call")" == "sleep 120"$'\n'"finish " ]]
+grep -x 'suspend' "$WORK/sleep-call" >/dev/null
+grep -x 's2idle' "$WORK/mem_sleep" >/dev/null
+# No real suspend to deepen into: keep waiting in the fake state.
+printf '[deep]\n' >"$WORK/mem_sleep"
+TEST_FAKE_RC=3 dispatch hybrid
+[[ "$(<"$WORK/fake-sleep-call")" == "sleep 120"$'\n'"hold " && ! -e "$WORK/sleep-call" ]]
+printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'printf "%s\\n" "$*" >"$TEST_FAKE_SLEEP_CALL"' \
+    >"$WORK/fake-suspend"
 
 # A device-env that resolves nothing must not reach real suspend.
 printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$WORK/device-env"
