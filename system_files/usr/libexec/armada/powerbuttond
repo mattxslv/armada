@@ -32,10 +32,11 @@ steam_uri() {
     LD_LIBRARY_PATH="$STEAM_DIR" "$STEAM_BIN" -ifrunning "steam://$1" >/dev/null 2>&1 || true
 }
 
-# A hard mute sounds like the audio was cut. Fade each playing stream over
-# about a second (each wpctl call adds ~15 ms to its step), then mute the
+# A hard mute sounds like the audio was cut. Fade each playing game stream
+# over about a second (each wpctl call adds ~15 ms to its step), then mute the
 # sink; wake unmutes and fades the streams back. Streams, not the sink: Steam
-# shows its volume overlay for every sink volume change.
+# shows its volume overlay for every sink volume change. Steam's own UI sounds
+# (its sleep sound among them) and its recording group are left alone.
 FADE_STEPS="${ARMADA_POWERBUTTON_FADE_STEPS:-16}"
 FADE_STEP_SEC="${ARMADA_POWERBUTTON_FADE_STEP_SEC:-0.045}"
 declare -A FADE_STREAMS=()
@@ -49,8 +50,13 @@ playback_streams() {
 import json, sys
 for o in json.load(sys.stdin):
     props = (o.get("info") or {}).get("props") or {}
-    if o.get("type") == "PipeWire:Interface:Node" and props.get("media.class") == "Stream/Output/Audio":
-        print(o["id"])' 2>/dev/null
+    if o.get("type") != "PipeWire:Interface:Node" or props.get("media.class") != "Stream/Output/Audio":
+        continue
+    if props.get("application.process.binary") in ("steam", "steamwebhelper"):
+        continue
+    if str(props.get("node.name", "")).startswith("stream.audio_group"):
+        continue
+    print(o["id"])' 2>/dev/null
 }
 
 # Level for step $3 of $FADE_STEPS: squared so loudness falls off evenly.
@@ -108,8 +114,8 @@ powerbutton_sleep_mute() {
     (
         exec 3<&-
         powerbutton_fade_out "$sink" || exit 0
-        for _ in {1..40}; do
-            sleep 0.25
+        for _ in {1..200}; do
+            sleep 0.05
             [[ "$(<"$SUSPEND_STATS/success")" != "$ok" || "$(<"$SUSPEND_STATS/fail")" != "$fail" ]] && break
         done 2>/dev/null
         powerbutton_fade_in "$sink"

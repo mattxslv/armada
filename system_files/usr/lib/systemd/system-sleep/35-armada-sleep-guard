@@ -32,19 +32,22 @@ fi
 (( hours > 0 )) || exit 0
 
 battery() {
-    local b
+    local b t
     for b in "$sysfs"/class/power_supply/*; do
-        [[ "$(cat "$b/type" 2>/dev/null)" == Battery && -r "$b/charge_counter" && -r "$b/charge_full" ]] &&
+        t=; read -r t <"$b/type" 2>/dev/null
+        [[ "$t" == Battery && -r "$b/charge_counter" && -r "$b/charge_full" ]] &&
             { printf '%s\n' "$b"; return 0; }
     done
     return 1
 }
 
 plugged() {
-    local s
+    # read, not cat: post hooks hold user space frozen, and forks add up.
+    local s t o
     for s in "$sysfs"/class/power_supply/*; do
-        case "$(cat "$s/type" 2>/dev/null)" in
-            USB|Mains|Wireless) [[ "$(cat "$s/online" 2>/dev/null)" == 1 ]] && return 0 ;;
+        t=; read -r t <"$s/type" 2>/dev/null
+        case "$t" in
+            USB|Mains|Wireless) o=; read -r o <"$s/online" 2>/dev/null; [[ "$o" == 1 ]] && return 0 ;;
         esac
     done
     return 1
