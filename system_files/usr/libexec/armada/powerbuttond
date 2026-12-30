@@ -32,15 +32,29 @@ steam_uri() {
     LD_LIBRARY_PATH="$STEAM_DIR" "$STEAM_BIN" -ifrunning "steam://$1" >/dev/null 2>&1 || true
 }
 
-# A hard mute sounds like the audio was cut; fade over about 0.2 s, then mute
-# and put the level back so the unmute after sleep restores it.
+# A hard mute sounds like the audio was cut. Fade over about a second (each
+# wpctl call adds ~15 ms to its step), then mute and put the level back so
+# the unmute after sleep restores it. Wake fades in the same way.
+FADE_STEPS="${ARMADA_POWERBUTTON_FADE_STEPS:-16}"
+FADE_STEP_SEC="${ARMADA_POWERBUTTON_FADE_STEP_SEC:-0.045}"
+
+sink_volume() {
+    wpctl get-volume "$1" 2>/dev/null | sed -n 's/^Volume: \([0-9.]*\).*/\1/p'
+}
+
+# Level for step $3 of $FADE_STEPS: squared so loudness falls off evenly.
+fade_level() {
+    awk -v v="$1" -v dir="$2" -v i="$3" -v n="$FADE_STEPS" \
+        'BEGIN { x = (dir == "out") ? 1 - i / n : i / n; printf "%.4f", v * x * x }'
+}
+
 powerbutton_fade_out() {
-    local sink=$1 vol f
-    vol="$(wpctl get-volume "$sink" 2>/dev/null | sed -n 's/^Volume: \([0-9.]*\).*/\1/p')" || vol=
+    local sink=$1 vol i
+    vol="$(sink_volume "$sink")" || vol=
     if [[ "$vol" =~ ^[0-9]+\.?[0-9]*$ ]]; then
-        for f in ${ARMADA_POWERBUTTON_FADE_STEPS:-0.7 0.5 0.33 0.2 0.1 0.04}; do
-            wpctl set-volume "$sink" "$(awk -v v="$vol" -v f="$f" 'BEGIN { printf "%.4f", v * f }')" || break
-            sleep "${ARMADA_POWERBUTTON_FADE_STEP_SEC:-0.025}"
+        for (( i = 1; i < FADE_STEPS; i++ )); do
+            wpctl set-volume "$sink" "$(fade_level "$vol" out "$i")" || break
+            sleep "$FADE_STEP_SEC"
         done
     fi
     wpctl set-mute "$sink" 1 || return 1
@@ -48,18 +62,17 @@ powerbutton_fade_out() {
     return 0
 }
 
-# Wake brings the sound back the same way, rising over about 0.2 s.
 powerbutton_fade_in() {
-    local sink=$1 vol f
-    vol="$(wpctl get-volume "$sink" 2>/dev/null | sed -n 's/^Volume: \([0-9.]*\).*/\1/p')" || vol=
+    local sink=$1 vol i
+    vol="$(sink_volume "$sink")" || vol=
     if [[ ! "$vol" =~ ^[0-9]+\.?[0-9]*$ ]]; then
         wpctl set-mute "$sink" 0
         return
     fi
     wpctl set-volume "$sink" 0 && wpctl set-mute "$sink" 0
-    for f in ${ARMADA_POWERBUTTON_FADE_IN_STEPS:-0.04 0.1 0.2 0.33 0.5 0.7}; do
-        wpctl set-volume "$sink" "$(awk -v v="$vol" -v f="$f" 'BEGIN { printf "%.4f", v * f }')" || break
-        sleep "${ARMADA_POWERBUTTON_FADE_STEP_SEC:-0.025}"
+    for (( i = 1; i < FADE_STEPS; i++ )); do
+        wpctl set-volume "$sink" "$(fade_level "$vol" in "$i")" || break
+        sleep "$FADE_STEP_SEC"
     done
     wpctl set-volume "$sink" "$vol"
 }

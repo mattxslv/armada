@@ -22,7 +22,21 @@ if [[ -z "$WRITE_PATH" ]]; then
   exit 2
 fi
 
+# For about a second after wake the 46-armada-wake-fade sleep hook raises the
+# panel from black; it takes Steam's level from here and ends on it. A stale
+# file (the ramp died) is ignored after 3 s.
+wake_fade_claims() {
+  local target="${ARMADA_WAKE_FADE_TARGET:-/run/armada/wake-fade-target}" age
+  [[ -w "$target" ]] || return 1
+  age=$(( $(date +%s) - $(stat -c %Y "$target" 2>/dev/null || echo 0) ))
+  (( age >= 0 && age <= 3 )) || return 1
+  echo "$1" >"$target"
+}
+
 write_backlight() {
+  if [[ "$1" == "${ARMADA_PRIMARY_BACKLIGHT:-$1}" ]] && wake_fade_claims "$2"; then
+    return
+  fi
   if [[ $EUID -eq 0 ]]; then
     echo "$2" >"/sys/class/backlight/$1/brightness"
     return

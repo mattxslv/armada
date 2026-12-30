@@ -1,13 +1,19 @@
 #!/bin/bash
-# Wake brings the panel up from black over about 0.2 s instead of at full
+# Wake brings the panel up from black over about a second instead of at full
 # brightness at once. Before sleep (by then Steam's animation has gone
 # black) the level is saved and set to 0; the panel then resumes dark.
+#
+# Steam sets its own brightness shortly after wake. While the ramp runs,
+# steamos-priv-write leaves Steam's level in $target instead of applying it,
+# and the ramp rises to whatever Steam last asked for.
 set -uo pipefail
 
 [[ "${2:-}" == suspend ]] || exit 0
 
 sysfs=${ARMADA_SYSFS_ROOT:-/sys}
-saved=${ARMADA_RUN_DIR:-/run/armada}/wake-brightness
+run=${ARMADA_RUN_DIR:-/run/armada}
+saved=$run/wake-brightness
+target=$run/wake-fade-target
 
 panel() {
     local b
@@ -24,7 +30,7 @@ case "${1:-}" in
         [[ "$level" =~ ^[0-9]+$ ]] || exit 0
         # Asleep again without a lit wake: the saved level still holds.
         if (( level > 0 )) || [[ ! -s "$saved" ]]; then
-            mkdir -p -- "$(dirname -- "$saved")" && printf '%s\n' "$level" >"$saved" || exit 0
+            mkdir -p -- "$run" && printf '%s\n' "$level" >"$saved" || exit 0
         fi
         echo 0 >"$bl/brightness"
         ;;
@@ -33,20 +39,29 @@ case "${1:-}" in
         # A wake that only powers off or sleeps again stays dark.
         "${ARMADA_SLEEP_GUARD:-/usr/lib/systemd/system-sleep/35-armada-sleep-guard}" due suspend 2>/dev/null &&
             exit 0
+        # Claim Steam's brightness writes before user space thaws.
+        cp -- "$saved" "$target" &&
+            chown "${ARMADA_SESSION_USER:-armada}" "$target" 2>/dev/null
         # Post hooks finish before user space thaws; ramp in the background.
         "${ARMADA_SYSTEMD_RUN:-systemd-run}" --no-block --quiet --collect --unit=armada-wake-fade \
             /bin/bash "$(readlink -f -- "$0")" ramp suspend 2>/dev/null || exec /bin/bash "$0" ramp suspend
         ;;
     ramp)
-        bl="$(panel)" || exit 0
-        read -r level <"$saved" 2>/dev/null || exit 0
+        bl="$(panel)" || { rm -f -- "$target"; exit 0; }
         rm -f -- "$saved"
-        [[ "$level" =~ ^[0-9]+$ ]] || exit 0
-        # Ease out: quick at first, settling into the saved level.
-        for f in ${ARMADA_WAKE_FADE_STEPS:-0.3 0.55 0.75 0.88 0.96}; do
-            awk -v l="$level" -v f="$f" 'BEGIN { v = int(l * f + 0.5); print (v < 1 ? 1 : v) }' >"$bl/brightness"
-            "${ARMADA_SLEEP:-sleep}" "${ARMADA_WAKE_FADE_STEP_SEC:-0.04}"
+        steps=${ARMADA_WAKE_FADE_STEPS:-30}
+        for (( i = 1; i <= steps; i++ )); do
+            read -r level <"$target" 2>/dev/null
+            [[ "${level:-}" =~ ^[0-9]+$ ]] || break
+            # Ease out: quick at first, settling into the level.
+            awk -v l="$level" -v t="$i" -v n="$steps" \
+                'BEGIN { x = t / n; v = int(l * (1 - (1 - x) ^ 2) + 0.5); print (v < 1 && l > 0 ? 1 : v) }' \
+                >"$bl/brightness"
+            "${ARMADA_SLEEP:-sleep}" "${ARMADA_WAKE_FADE_STEP_SEC:-0.033}"
         done
-        echo "$level" >"$bl/brightness"
+        # A request that came in during the last step still counts.
+        read -r last <"$target" 2>/dev/null && [[ "$last" =~ ^[0-9]+$ ]] && level=$last
+        rm -f -- "$target"
+        [[ "${level:-}" =~ ^[0-9]+$ ]] && echo "$level" >"$bl/brightness"
         ;;
 esac

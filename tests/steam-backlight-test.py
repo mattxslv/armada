@@ -87,8 +87,9 @@ class SteamBacklightTest(unittest.TestCase):
                 self.assertIn(old, source)
                 source = source.replace(old, new)
 
-            def write(value, gamescope=True):
+            def write(value, gamescope=True, fade=None):
                 env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}")
+                env["ARMADA_WAKE_FADE_TARGET"] = str(fade or path / "no-fade")
                 env.pop("ARMADA_FORCE_GAMESCOPE", None)
                 if gamescope:
                     env["ARMADA_FORCE_GAMESCOPE"] = "1"
@@ -114,6 +115,18 @@ class SteamBacklightTest(unittest.TestCase):
             self.assertEqual(write(100), (1606, 118))
             # Without gamescope only the requested panel changes.
             self.assertEqual(write(200, gamescope=False), (1606, 200))
+
+            # During the wake fade the primary level goes to the ramp, which ends on it;
+            # the second screen still follows.
+            fade = path / "wake-fade-target"
+            fade.write_text("5\n")
+            self.assertEqual(write(255, fade=fade), (1606, 255))
+            self.assertEqual(fade.read_text(), "4096\n")
+            # A ramp that died leaves a stale file; Steam's writes apply again.
+            old = time.time() - 10
+            os.utime(fade, (old, old))
+            self.assertEqual(write(1, fade=fade), (16, 1))
+            self.assertEqual(fade.read_text(), "4096\n")
 
     def test_minimum_brightness(self):
         for value in (0, 1, 34):
