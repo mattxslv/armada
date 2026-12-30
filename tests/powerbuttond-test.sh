@@ -41,6 +41,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkfifo "$tmp/block"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >"%s/inhibit-args"\n' "$tmp" >"$tmp/systemd-inhibit"
+chmod +x "$tmp/systemd-inhibit"
 
 wait_for_file() {
     local file=$1
@@ -55,6 +57,7 @@ wait_for_file() {
 ARMADA_POWERBUTTON_TEST_FIXTURE=1 \
 ARMADA_POWERBUTTON_TEST_TMP="$tmp" \
 ARMADA_POWERBUTTON_PID_FILE="$tmp/daemon-pid" \
+ARMADA_SYSTEMD_INHIBIT="$tmp/systemd-inhibit" \
     bash "$0" &
 daemon_pid=$!
 
@@ -69,6 +72,9 @@ wait_for_file "$tmp/fresh-started"
 wait_for_file "$tmp/fresh-consumed"
 [[ "$(<"$tmp/daemon-pid")" == "$daemon_pid" ]]
 [[ "$(<"$tmp/fresh-consumed")" == shortpowerpress ]]
+# A delay lock holds the suspend until the sleep animation ends.
+wait_for_file "$tmp/inhibit-args"
+[[ "$(<"$tmp/inhibit-args")" == "--what=sleep --mode=delay --who=armada-powerbuttond --why=Steam sleep animation sleep 2.1" ]]
 fresh_producer_pid="$(<"$tmp/fresh-producer-pid")"
 [[ "$fresh_producer_pid" != "$old_producer_pid" ]]
 if kill -0 "$old_producer_pid" 2>/dev/null; then

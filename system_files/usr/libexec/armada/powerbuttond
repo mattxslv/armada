@@ -10,10 +10,22 @@ POWER_DEVICE_WAIT_SEC="${ARMADA_POWERBUTTON_DEVICE_WAIT_SEC:-15}"
 USER_RUNTIME_DIR="${ARMADA_USER_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
 PID_FILE="${ARMADA_POWERBUTTON_PID_FILE:-${USER_RUNTIME_DIR}/armada-powerbuttond/pid}"
 LID_CLOSE_MARKER="${ARMADA_LID_CLOSE_MARKER:-${USER_RUNTIME_DIR}/armada-powerbuttond/lid-close-ms}"
+SLEEP_ANIMATION_SEC="${ARMADA_SLEEP_ANIMATION_SEC:-2.1}"
 SUSPEND_STATS="${ARMADA_SUSPEND_STATS:-/sys/power/suspend_stats}"
 
 log() { logger -t armada-powerbuttond -- "$*"; }
 source /usr/lib/armada/input-lib 2>/dev/null || true
+
+# Steam asks to suspend about 1.3 s into its sleep animation, which runs about
+# 1 s longer. systemd-sleep freezes Steam before its hooks run, so a delay lock
+# taken at the press holds the suspend until the animation has ended; otherwise
+# it stops mid-way and its half-drawn frame is the first thing shown on wake.
+steam_sleep() {
+    "${ARMADA_SYSTEMD_INHIBIT:-systemd-inhibit}" --what=sleep --mode=delay \
+        --who=armada-powerbuttond --why="Steam sleep animation" \
+        sleep "$SLEEP_ANIMATION_SEC" >/dev/null 2>&1 &
+    steam_uri shortpowerpress
+}
 
 steam_uri() {
     [[ -x "$STEAM_BIN" ]] || return 0
@@ -135,7 +147,7 @@ powerbutton_main() {
                         powerbutton_mark_lid_close || true
                         log "lid close -> shortpowerpress"
                         powerbutton_sleep_mute
-                        steam_uri shortpowerpress
+                        steam_sleep
                         ;;
                     *"(SW_LID), value 0"*) rm -f -- "$LID_CLOSE_MARKER" ;;
                 esac
@@ -182,7 +194,7 @@ powerbutton_main() {
                     *"(KEY_POWER), value 0"*)
                         log "short press -> shortpowerpress"
                         powerbutton_sleep_mute
-                        steam_uri shortpowerpress
+                        steam_sleep
                         state=idle
                         ;;
                 esac
