@@ -80,7 +80,8 @@ if [[ "${ARMADA_SUSPEND_MODE:-fake}" =~ ^(s2idle|hybrid)$ ]]; then
 fi
 
 # fake-suspend keeps wifi associated; real suspend needs NM to drop and reconnect.
-if [[ "${ARMADA_SUSPEND_MODE:-fake}" != "fake" ]]; then
+# hybrid starts fake, and suspend-dispatch drops wifi itself before deepening.
+if [[ "${ARMADA_SUSPEND_MODE:-fake}" == "s2idle" ]]; then
     if ! rm -f "$nm_ignore_sleep"; then
         echo "device-quirks: failed to remove $nm_ignore_sleep" >&2
     fi

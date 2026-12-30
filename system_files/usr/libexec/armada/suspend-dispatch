@@ -55,9 +55,21 @@ fi
 if (( deepen )); then
     # The fake state (screen off, apps frozen) holds through the real sleep;
     # leaving it afterwards brings the screen back.
-    trap '"$fake_suspend" finish; exit 0' INT TERM
+    # NetworkManager ignores sleep in hybrid (the fake phase keeps wifi), so
+    # drop wifi for the real sleep and bring it back once the screen is on.
+    nmcli=${ARMADA_NMCLI:-nmcli} wifi=0
+    if [[ "$("$nmcli" radio wifi 2>/dev/null)" == enabled ]] &&
+        "$nmcli" radio wifi off >/dev/null 2>&1; then
+        wifi=1
+    fi
+    leave() {
+        "$fake_suspend" finish
+        if (( wifi )); then "$nmcli" radio wifi on >/dev/null 2>&1 || true; fi
+    }
+    trap 'leave; exit 0' INT TERM
     if [[ -n "$sleep_bin" ]]; then "$sleep_bin" suspend "$@"; else echo mem > /sys/power/state; fi
-    exec "$fake_suspend" finish
+    leave
+    exit 0
 fi
 if [[ -n "$sleep_bin" ]]; then
     exec "$sleep_bin" suspend "$@"

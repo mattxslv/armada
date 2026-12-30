@@ -15,6 +15,9 @@ source /usr/lib/armada/input-lib
 SESSION_USER="${ARMADA_SESSION_USER:-armada}"
 SESSION_UID="$(id -u "$SESSION_USER" 2>/dev/null || echo 1000)"
 SESSION_RUNTIME="/run/user/${SESSION_UID}"
+SESSION_HOME="$(getent passwd "$SESSION_USER" 2>/dev/null | cut -d: -f6)"
+STEAM_DIR="${ARMADA_STEAM_DIR:-${SESSION_HOME:-/home/$SESSION_USER}/.local/share/Steam}"
+SYSFS="${ARMADA_SYSFS:-/sys}"
 
 run_session() {
     local sock="$1"
@@ -195,6 +198,80 @@ block_input() {
 }
 unblock_input() { pkill -9 -f 'evtest --grab' 2>/dev/null || true; }
 
+# Downloads through sleep: while Steam is updating a game the screen goes off
+# but Steam keeps running at full clocks. Once the download ends (or stalls,
+# or the battery runs low) the rest of the sleep follows: apps frozen, clocks
+# down, and in hybrid the real-suspend window starts then.
+DL_HOLD=0 DL_NEXT=0 DL_RX=0 DL_IDLE=0
+DL_TICK=${ARMADA_DOWNLOAD_TICK_SEC:-15}
+
+# Steam logs each app's update state; one still "Update Running" is
+# downloading or installing.
+steam_updating() {
+    local log="$STEAM_DIR/logs/content_log.txt"
+    [[ -r "$log" ]] || return 1
+    tail -n 2000 "$log" 2>/dev/null | awk '
+        / state changed : / { s[$4] = ($0 ~ /Update Running/) }
+        END { for (i in s) if (s[i]) exit 0; exit 1 }'
+}
+
+rx_bytes() {
+    local n v t=0
+    for n in "$SYSFS"/class/net/*; do
+        [[ "${n##*/}" == lo ]] && continue
+        v=0; read -r v <"$n/statistics/rx_bytes" 2>/dev/null
+        t=$((t + v))
+    done
+    echo "$t"
+}
+
+battery_low() {
+    local s t v low=0
+    for s in "$SYSFS"/class/power_supply/*; do
+        t=; read -r t <"$s/type" 2>/dev/null
+        case "$t" in
+            USB|Mains|Wireless) v=; read -r v <"$s/online" 2>/dev/null; [[ "$v" == 1 ]] && return 1 ;;
+            Battery) v=100; read -r v <"$s/capacity" 2>/dev/null
+                (( v < ${ARMADA_DOWNLOAD_MIN_BATTERY:-15} )) && low=1 ;;
+        esac
+    done
+    (( low ))
+}
+
+download_hold_start() {
+    [[ "${ARMADA_SLEEP_DOWNLOADS:-1}" == 1 ]] || return 1
+    steam_updating || return 1
+    battery_low && { log "Steam is downloading, but the battery is low"; return 1; }
+    DL_HOLD=1 DL_IDLE=0 DL_RX=$(rx_bytes) DL_NEXT=$((SECONDS + DL_TICK))
+    : >"$SAVE_DIR/download"
+    log "Steam is downloading; it keeps running until the download ends"
+}
+
+# Called from the wake wait; returns 0 once the hold has ended into the full
+# sleep.
+download_tick() {
+    (( DL_HOLD && SECONDS >= DL_NEXT )) || return 1
+    DL_NEXT=$((SECONDS + DL_TICK))
+    local rx why=
+    rx=$(rx_bytes)
+    if (( rx - DL_RX < ${ARMADA_DOWNLOAD_IDLE_BPS:-32768} * DL_TICK )); then
+        DL_IDLE=$((DL_IDLE + DL_TICK))
+    else
+        DL_IDLE=0
+    fi
+    DL_RX=$rx
+    if ! steam_updating; then why="download finished"
+    elif battery_low; then why="battery low"
+    elif (( DL_IDLE >= ${ARMADA_DOWNLOAD_STALL_SEC:-600} )); then why="download stalled"
+    else return 1
+    fi
+    log "$why; finishing the sleep"
+    DL_HOLD=0
+    rm -f "$SAVE_DIR/download"
+    settle || log "armada-power suspend failed; staying in the light sleep"
+    return 0
+}
+
 # Grab the power key and block until woken, so the wake press resumes us instead
 # of reaching logind/Steam. With a window ($1 seconds, 0 for none), returns 1
 # when it runs out unwoken.
@@ -209,7 +286,8 @@ wait_for_wake() {
         exec 3< <(evtest --grab "$pdev" 2>/dev/null)
         while true; do
             [[ -f "$WAKE_FLAG" ]] && { log "wake (flag)"; break; }
-            if (( window > 0 && SECONDS - t0 >= window )); then
+            download_tick && t0=$SECONDS
+            if (( !DL_HOLD && window > 0 && SECONDS - t0 >= window )); then
                 exec 3<&-
                 log "no wake in ${window}s"
                 return 1
@@ -237,7 +315,8 @@ wait_for_wake() {
         log "no power device; waiting on wake flag"
         while :; do
             [[ -f "$WAKE_FLAG" ]] && break
-            (( window > 0 && SECONDS - t0 >= window )) && { log "no wake in ${window}s"; return 1; }
+            download_tick && t0=$SECONDS
+            (( !DL_HOLD && window > 0 && SECONDS - t0 >= window )) && { log "no wake in ${window}s"; return 1; }
             if armada_lid_closed 2>/dev/null; then lidwasclosed=1
             elif (( lidwasclosed )); then break; fi
             sleep 0.5
@@ -310,14 +389,19 @@ do_suspend() {
     block_input
     display_off   # gamescope drm_sleep (game) / bl_power (desktop); after Steam's animation
     lights_off
-    freeze_processes
     # Radio suspend disabled until we can improve resume speed (currently takes 30+ seconds)
     # suspend_radios
-    if ! timeout 10 /usr/bin/armada-power suspend; then
+    download_hold_start && return 0
+    if ! settle; then
         log "armada-power suspend failed; aborting fake suspend"
         do_resume
         exit 1
     fi
+}
+# The deep part of the fake sleep: apps frozen, clocks and USB down.
+settle() {
+    freeze_processes
+    timeout 10 /usr/bin/armada-power suspend || return 1
     # Do this after the final GPU devfreq writes in armada-power suspend.
     suspend_runtime_pm
 }
@@ -327,14 +411,17 @@ do_resume() {
     log "leaving fake suspend"
     # Screen first; gamescope lives in app.slice, so thaw before it. Clocks
     # come back alongside, and the rest once the panel and lights fade in.
-    unfreeze_processes
-    local power
-    { timeout 10 /usr/bin/armada-power resume || log "armada-power resume timed out"; } &
-    power=$!
+    local power=
+    # Woken during a download hold: nothing was frozen or clocked down.
+    if [[ ! -e "$SAVE_DIR/download" ]]; then
+        unfreeze_processes
+        { timeout 10 /usr/bin/armada-power resume || log "armada-power resume timed out"; } &
+        power=$!
+    fi
     display_on
     lights_on
     resume_runtime_pm
-    wait "$power"
+    [[ -n "$power" ]] && wait "$power"
     # Radio suspend disabled until we can improve resume speed (currently takes 30+ seconds)
     # resume_radios
     unblock_input

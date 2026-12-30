@@ -232,7 +232,7 @@ assert control.MEM_SLEEP_PATH.read_text() == "s2idle\n"
 assert control.SLEEP_CONFIG.read_text() == (
     "future_sleep_setting=keep\nsuspend_mode=hybrid\n"
 )
-assert not control.NM_IGNORE_SLEEP.exists()
+assert control.NM_IGNORE_SLEEP.exists()
 
 assert control.action_set_sleep_mode({"value": "fake"}) == {"value": "fake"}
 assert control.SLEEP_CONFIG.read_text() == (
@@ -348,6 +348,19 @@ env ARMADA_DEVICE_ENV="$DEVICE_ENV" \
 grep -Fx '[s2idle] deep' "$WORK/mem_sleep" >/dev/null
 [[ -e "$WORK/ignore-sleep" ]]
 
+# hybrid keeps wifi through its fake phase.
+printf '[s2idle] deep\n' >"$WORK/mem_sleep"
+printf 'suspend_mode=hybrid\n' >"$WORK/sleep.conf"
+rm -f "$WORK/ignore-sleep"
+env ARMADA_DEVICE_ENV="$DEVICE_ENV" \
+    ARMADA_DEVICE_DIR="$ROOT/system_files/usr/lib/armada/devices" \
+    ARMADA_MODEL="AYN Odin 2" ARMADA_SLEEP_CONFIG="$WORK/sleep.conf" \
+    ARMADA_MEM_SLEEP_PATH="$WORK/mem_sleep" \
+    ARMADA_NM_IGNORE_SLEEP="$WORK/ignore-sleep" \
+    "$DEVICE_QUIRKS" >/dev/null
+grep -x 's2idle' "$WORK/mem_sleep" >/dev/null
+[[ -e "$WORK/ignore-sleep" ]]
+
 printf '%s\n' \
     '#!/usr/bin/env bash' \
     'printf "ARMADA_SUSPEND_MODE=%s\\n" "$TEST_SLEEP_MODE"' \
@@ -370,8 +383,15 @@ dispatch() {
         ARMADA_FAKE_SUSPEND="$WORK/fake-suspend" \
         ARMADA_MEM_SLEEP_PATH="$WORK/mem_sleep" \
         ARMADA_SYSTEMD_SLEEP="$WORK/systemd-sleep" \
+        ARMADA_NMCLI="$WORK/nmcli" TEST_NMCLI_CALL="$WORK/nmcli-call" \
         "$DISPATCH" 2>/dev/null
 }
+printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    '[[ "$*" == "radio wifi" ]] && { echo enabled; exit 0; }' \
+    'printf "%s\\n" "$*" >>"$TEST_NMCLI_CALL"' \
+    >"$WORK/nmcli"
+chmod +x "$WORK/nmcli"
 
 printf '[s2idle] deep\n' >"$WORK/mem_sleep"
 dispatch s2idle
@@ -403,9 +423,12 @@ printf '[s2idle] deep\n' >"$WORK/mem_sleep"
 dispatch hybrid
 [[ "$(<"$WORK/fake-sleep-call")" == "sleep 120" && ! -e "$WORK/sleep-call" ]]
 # Not woken: real suspend from the fake state, then leave it.
+rm -f "$WORK/nmcli-call"
 TEST_FAKE_RC=3 dispatch hybrid
 [[ "$(<"$WORK/fake-sleep-call")" == "sleep 120"$'\n'"finish " ]]
 grep -x 'suspend' "$WORK/sleep-call" >/dev/null
+# wifi off for the real sleep, back on after.
+[[ "$(<"$WORK/nmcli-call")" == "radio wifi off"$'\n'"radio wifi on" ]]
 grep -x 's2idle' "$WORK/mem_sleep" >/dev/null
 # No real suspend to deepen into: keep waiting in the fake state.
 printf '[deep]\n' >"$WORK/mem_sleep"
