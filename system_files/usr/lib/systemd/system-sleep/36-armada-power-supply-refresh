@@ -1,0 +1,5 @@
+#!/bin/bash
+# A charger unplugged during sleep sends no power_supply event, so UPower and
+# Steam keep reporting external power after wake.
+[[ "${1:-}" == post ]] || exit 0
+"${ARMADA_UDEVADM:-udevadm}" trigger --action=change --subsystem-match=power_supply >/dev/null 2>&1 || true
