@@ -32,14 +32,25 @@ steam_uri() {
     LD_LIBRARY_PATH="$STEAM_DIR" "$STEAM_BIN" -ifrunning "steam://$1" >/dev/null 2>&1 || true
 }
 
-# A hard mute sounds like the audio was cut. Fade over about a second (each
-# wpctl call adds ~15 ms to its step), then mute and put the level back so
-# the unmute after sleep restores it. Wake fades in the same way.
+# A hard mute sounds like the audio was cut. Fade each playing stream over
+# about a second (each wpctl call adds ~15 ms to its step), then mute the
+# sink; wake unmutes and fades the streams back. Streams, not the sink: Steam
+# shows its volume overlay for every sink volume change.
 FADE_STEPS="${ARMADA_POWERBUTTON_FADE_STEPS:-16}"
 FADE_STEP_SEC="${ARMADA_POWERBUTTON_FADE_STEP_SEC:-0.045}"
+declare -A FADE_STREAMS=()
 
-sink_volume() {
+node_volume() {
     wpctl get-volume "$1" 2>/dev/null | sed -n 's/^Volume: \([0-9.]*\).*/\1/p'
+}
+
+playback_streams() {
+    pw-dump 2>/dev/null | python3 -c '
+import json, sys
+for o in json.load(sys.stdin):
+    props = (o.get("info") or {}).get("props") or {}
+    if o.get("type") == "PipeWire:Interface:Node" and props.get("media.class") == "Stream/Output/Audio":
+        print(o["id"])' 2>/dev/null
 }
 
 # Level for step $3 of $FADE_STEPS: squared so loudness falls off evenly.
@@ -48,33 +59,39 @@ fade_level() {
         'BEGIN { x = (dir == "out") ? 1 - i / n : i / n; printf "%.4f", v * x * x }'
 }
 
-powerbutton_fade_out() {
-    local sink=$1 vol i
-    vol="$(sink_volume "$sink")" || vol=
-    if [[ "$vol" =~ ^[0-9]+\.?[0-9]*$ ]]; then
-        for (( i = 1; i < FADE_STEPS; i++ )); do
-            wpctl set-volume "$sink" "$(fade_level "$vol" out "$i")" || break
-            sleep "$FADE_STEP_SEC"
+fade_streams() {
+    local dir=$1 i id
+    for (( i = 1; i < FADE_STEPS; i++ )); do
+        for id in "${!FADE_STREAMS[@]}"; do
+            wpctl set-volume "$id" "$(fade_level "${FADE_STREAMS[$id]}" "$dir" "$i")" 2>/dev/null
         done
-    fi
+        sleep "$FADE_STEP_SEC"
+    done
+}
+
+powerbutton_fade_out() {
+    local sink=$1 id vol
+    FADE_STREAMS=()
+    for id in $(playback_streams); do
+        vol="$(node_volume "$id")" || vol=
+        [[ "$vol" =~ ^[0-9]+\.?[0-9]*$ ]] && FADE_STREAMS[$id]=$vol
+    done
+    (( ${#FADE_STREAMS[@]} )) && fade_streams out
     wpctl set-mute "$sink" 1 || return 1
-    [[ -n "$vol" ]] && wpctl set-volume "$sink" "$vol"
     return 0
 }
 
 powerbutton_fade_in() {
-    local sink=$1 vol i
-    vol="$(sink_volume "$sink")" || vol=
-    if [[ ! "$vol" =~ ^[0-9]+\.?[0-9]*$ ]]; then
-        wpctl set-mute "$sink" 0
-        return
-    fi
-    wpctl set-volume "$sink" 0 && wpctl set-mute "$sink" 0
-    for (( i = 1; i < FADE_STEPS; i++ )); do
-        wpctl set-volume "$sink" "$(fade_level "$vol" in "$i")" || break
-        sleep "$FADE_STEP_SEC"
+    local sink=$1 id
+    for id in "${!FADE_STREAMS[@]}"; do
+        wpctl set-volume "$id" 0 2>/dev/null || unset "FADE_STREAMS[$id]"
     done
-    wpctl set-volume "$sink" "$vol"
+    wpctl set-mute "$sink" 0
+    (( ${#FADE_STREAMS[@]} )) || return 0
+    fade_streams in
+    for id in "${!FADE_STREAMS[@]}"; do
+        wpctl set-volume "$id" "${FADE_STREAMS[$id]}" 2>/dev/null
+    done
 }
 
 # Steam suspends about 2 s after the press; the game plays on behind the dark
