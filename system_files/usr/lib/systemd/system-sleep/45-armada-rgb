@@ -10,6 +10,11 @@ case "${1:-}" in
     *) exit 0 ;;
 esac
 
+# A wake that only powers off or sleeps again keeps the light off.
+[[ "$action" == wake ]] &&
+    "${ARMADA_SLEEP_GUARD:-/usr/lib/systemd/system-sleep/35-armada-sleep-guard}" due suspend 2>/dev/null &&
+    exit 0
+
 # The watcher follows the screen as it dims and would turn the light back on.
 watcher=armada-rgb-brightness-watch.service
 [[ "$action" == sleep ]] && systemctl stop "$watcher"

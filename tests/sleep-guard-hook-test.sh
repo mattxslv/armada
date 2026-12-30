@@ -10,7 +10,9 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 ps="$tmp/sys/class/power_supply"
 bat="$ps/battery" usb="$ps/usb" rtc="$tmp/sys/class/rtc/rtc0/wakealarm"
-mkdir -p "$bat" "$usb" "$(dirname -- "$rtc")" "$tmp/bin"
+bl="$tmp/sys/class/backlight/panel"
+mkdir -p "$bat" "$usb" "$(dirname -- "$rtc")" "$tmp/bin" "$bl"
+echo 0 >"$bl/bl_power"
 echo Battery >"$bat/type"; echo USB >"$usb/type"
 echo 10000000 >"$bat/charge_full"
 : >"$rtc"
@@ -25,7 +27,7 @@ hook() {
     : >"$LOG"
     PATH="$tmp/bin:$PATH" ARMADA_SYSFS_ROOT="$tmp/sys" ARMADA_RUN_DIR="$tmp/run" \
         ARMADA_STATE_DIR="$tmp/state" ARMADA_SLEEP_GUARD_CONFIG="$tmp/sleep-guard.conf" \
-        ARMADA_NOW="$NOW" bash "$HOOK" "$@" suspend
+        ARMADA_SLEEP_GUARD_HOLD=0 ARMADA_NOW="$NOW" bash "$HOOK" "$@" suspend
 }
 battery() { echo "$1" >"$bat/charge_counter"; echo "$2" >"$usb/online"; }
 
@@ -44,6 +46,8 @@ hook pre
 battery 7990000 0; NOW=2000
 hook post
 [[ "$(<"$rtc")" == 0 && ! -s "$LOG" && ! -e "$tmp/run/sleep-guard" ]]
+# Not a shutdown or re-sleep wake.
+hook due && exit 1
 # Under 30 min asleep teaches nothing.
 [[ ! -e "$tmp/state/sleep-drain" ]]
 
@@ -74,9 +78,14 @@ hook pre
 NOW=$(( 50000 + 172800 )); battery 1500000 0
 hook post
 grep -qx 'systemctl --no-block poweroff' "$LOG"
+
+# The panel goes dark before the shutdown starts.
+[[ "$(<"$bl/bl_power")" == 4 ]]
 grep -q '^logger -t armada-sleep-guard asleep 2880 min on battery; powering off$' "$LOG"
 # The rate averages with what was learned: (500000/48 h + 10000) / 2.
 [[ "$(<"$tmp/state/sleep-drain")" == 10208 ]]
+# Other hooks see this wake ends in a shutdown, whichever runs first.
+hook due
 
 # Woken by the alarm on external power: sleep again, no power off.
 NOW=300000; battery 2000000 0

@@ -13,6 +13,13 @@ rate_file=${ARMADA_STATE_DIR:-/var/lib/armada}/sleep-drain
 rtc=$sysfs/class/rtc/rtc0/wakealarm
 now() { echo "${ARMADA_NOW:-$(date +%s)}"; }
 
+# Other post hooks ask whether this wake ends in a shutdown or a new sleep.
+# The state file stays until the next pre, so the answer holds in any order.
+if [[ "${1:-}" == due ]]; then
+    [[ -r "$state" ]] && read -r _ _ deadline <"$state" && (( $(now) >= deadline - 60 ))
+    exit
+fi
+
 hours=24 floor=10
 if [[ -r "$config" ]]; then
     while IFS='=' read -r key value; do
@@ -69,7 +76,6 @@ case "${1:-}" in
     post)
         [[ -r "$state" ]] || exit 0
         read -r start start_charge deadline <"$state"
-        rm -f -- "$state"
         t=$(now)
         if ! plugged && (( t - start >= 1800 && start_charge > charge )); then
             rate=$(( (start_charge - charge) * 3600 / (t - start) ))
@@ -79,13 +85,20 @@ case "${1:-}" in
         fi
         if (( t < deadline - 60 )); then
             echo 0 >"$rtc"
+            rm -f -- "$state"
         elif plugged; then
             logger -t armada-sleep-guard "sleep deadline reached on external power; sleeping again"
             "${ARMADA_SYSTEMD_RUN:-systemd-run}" --no-block --quiet --collect --on-active=10s \
                 systemctl suspend >/dev/null 2>&1
         else
             logger -t armada-sleep-guard "asleep $(( (t - start) / 60 )) min on battery; powering off"
+            for b in "$sysfs"/class/backlight/*; do
+                [[ -w "$b/bl_power" ]] && echo 4 >"$b/bl_power"
+            done
             "${ARMADA_SYSTEMCTL:-systemctl}" --no-block poweroff
+            # Post hooks run before user.slice thaws; holding here keeps Steam
+            # frozen, so it cannot light the panel during the shutdown.
+            sleep "${ARMADA_SLEEP_GUARD_HOLD:-60}"
         fi
         ;;
 esac

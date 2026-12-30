@@ -26,7 +26,7 @@ wake_calls=wake$'\n'"systemctl start --no-block $watcher"
 
 run_hook() {
     rm -f -- "$calls"
-    env PATH="$tmp:$PATH" ARMADA_RGB="$rgb" CALLS="$calls" bash "$HOOK" "$@" 2>"$tmp/hook.log"
+    env PATH="$tmp:$PATH" ARMADA_RGB="$rgb" CALLS="$calls" ARMADA_SLEEP_GUARD="${GUARD:-false}" bash "$HOOK" "$@" 2>"$tmp/hook.log"
 }
 
 run_hook pre suspend
@@ -34,6 +34,12 @@ run_hook pre suspend
 
 run_hook post suspend
 [[ "$(<"$calls")" == "$wake_calls" ]]
+
+# A wake that only powers off or sleeps again leaves the light off.
+GUARD=true run_hook post suspend
+[[ ! -e "$calls" ]]
+GUARD=true run_hook pre suspend
+[[ "$(<"$calls")" == "$sleep_calls" ]]
 
 run_hook pre hibernate
 [[ ! -e "$calls" ]]
