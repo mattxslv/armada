@@ -26,6 +26,9 @@ leds() {
 # A fade out still running when the pre hook blanks or the wake fade starts
 # must not write over them.
 stop=$run/stick-lights-stop
+# Held for each fade-out step: blanking waits for a step in progress, so no
+# light is left at that step's level.
+lock=$run/stick-lights.lock
 
 # Saved levels: one "path level" per line; kept while every light is dark so
 # a second sleep without a lit wake keeps the real levels.
@@ -42,23 +45,30 @@ save() {
     mkdir -p -- "$run" && printf '%s' "$out" >"$saved"
 }
 
-# Writes each saved level times $1 (0..1).
+# Writes each saved level times $1/1000. Shell arithmetic: a fork per light
+# would stretch each step well past its pace.
 scale() {
     local l v
     while read -r l v; do
-        awk -v v="$v" -v f="$1" 'BEGIN { print int(v * f + 0.5) }' >"$l/brightness" 2>/dev/null
+        echo $(( (v * $1 + 500) / 1000 )) >"$l/brightness" 2>/dev/null
     done <"$saved"
 }
 
 fade_out() {
-    local steps=${ARMADA_LIGHT_FADE_OUT_STEPS:-12} i
+    # Lights sit at low levels (tens of 255), so many small steps keep the
+    # fade from showing each one.
+    local steps=${ARMADA_LIGHT_FADE_OUT_STEPS:-24} i
     "${ARMADA_SYSTEMCTL:-systemctl}" stop "$watcher" 2>/dev/null
     save || return 0
     "$nap" "${ARMADA_LIGHT_FADE_OUT_DELAY:-0.35}"
+    exec 9>"$lock"
     for (( i = steps - 1; i >= 0; i-- )); do
+        flock 9
         [[ -e "$stop" ]] && return 0
-        scale "$(awk -v i="$i" -v n="$steps" 'BEGIN { x = i / n; print x * x }')"
-        (( i )) && "$nap" "${ARMADA_LIGHT_FADE_OUT_STEP_SEC:-0.05}"
+        # Eases in: x^2.
+        scale $(( 1000 * i * i / (steps * steps) ))
+        flock -u 9
+        (( i )) && "$nap" "${ARMADA_LIGHT_FADE_OUT_STEP_SEC:-0.025}"
     done
 }
 
@@ -75,6 +85,7 @@ case "${1:-}" in
         ;;
     off)
         mkdir -p -- "$run" && : >"$stop"
+        exec 9>"$lock" && flock -w 2 9
         # A fade out already saved the lit levels; the lights may be part way down.
         [[ -s "$saved" ]] || save || exit 0
         while read -r l _; do echo 0 >"$l/brightness" 2>/dev/null; done <"$saved"
@@ -82,13 +93,15 @@ case "${1:-}" in
     fade-in)
         [[ -s "$saved" ]] || exit 0
         mkdir -p -- "$run" && : >"$stop"
-        steps=${ARMADA_WAKE_FADE_STEPS:-10}
-        # The screen's curve and pace (46-armada-wake-fade).
+        exec 9>"$lock" && flock -w 2 9
+        # The screen's curve and length (46-armada-wake-fade: 10 steps of
+        # 33 ms), 1 - (1 - x)^2, in twice the steps for the low levels.
+        steps=${ARMADA_LIGHT_FADE_IN_STEPS:-20}
         for (( i = 1; i < steps; i++ )); do
-            scale "$(awk -v t="$i" -v n="$steps" 'BEGIN { x = t / n; print 1 - (1 - x) ^ 2 }')"
-            "$nap" "${ARMADA_WAKE_FADE_STEP_SEC:-0.033}"
+            scale $(( 1000 - 1000 * (steps - i) * (steps - i) / (steps * steps) ))
+            "$nap" "${ARMADA_LIGHT_FADE_IN_STEP_SEC:-0.0165}"
         done
-        scale 1
+        scale 1000
         rm -f -- "$saved"
         "${ARMADA_SYSTEMCTL:-systemctl}" start --no-block "$watcher" 2>/dev/null
         ;;

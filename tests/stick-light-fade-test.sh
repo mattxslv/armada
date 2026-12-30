@@ -27,7 +27,7 @@ chmod +x "$tmp/bin"/*
 fade() {
     ARMADA_SYSFS_ROOT="$tmp/sys" ARMADA_RUN_DIR="$tmp/run" ARMADA_SLEEP="$tmp/bin/sleep" \
         ARMADA_SYSTEMCTL="$tmp/bin/systemctl" ARMADA_GDBUS="$tmp/bin/gdbus" \
-        ARMADA_LIGHT_FADE_OUT_STEPS=4 ARMADA_WAKE_FADE_STEPS=4 bash "$FADE" "$@"
+        ARMADA_LIGHT_FADE_OUT_STEPS=4 ARMADA_LIGHT_FADE_IN_STEPS=4 bash "$FADE" "$@"
     wait
 }
 set_leds() { echo "$1" >"$leds/l:r1/brightness"; echo "$2" >"$leds/r:b2/brightness"; }
