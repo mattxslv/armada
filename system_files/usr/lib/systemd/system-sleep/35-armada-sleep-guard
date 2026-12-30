@@ -1,0 +1,91 @@
+#!/bin/bash
+# Long sleep on battery ends in a shutdown: before sleeping, an RTC alarm is
+# set for the sooner of HOURS or the battery reaching FLOOR%, at the sleep
+# drain this unit has shown before. Waking on that alarm unplugged powers off.
+set -uo pipefail
+
+[[ "${2:-}" == suspend ]] || exit 0
+
+sysfs=${ARMADA_SYSFS_ROOT:-/sys}
+config=${ARMADA_SLEEP_GUARD_CONFIG:-/etc/armada/sleep-guard.conf}
+state=${ARMADA_RUN_DIR:-/run/armada}/sleep-guard
+rate_file=${ARMADA_STATE_DIR:-/var/lib/armada}/sleep-drain
+rtc=$sysfs/class/rtc/rtc0/wakealarm
+now() { echo "${ARMADA_NOW:-$(date +%s)}"; }
+
+hours=24 floor=10
+if [[ -r "$config" ]]; then
+    while IFS='=' read -r key value; do
+        case "$key" in
+            hours) [[ "$value" =~ ^[0-9]+$ ]] && hours=$value ;;
+            floor) [[ "$value" =~ ^[0-9]+$ ]] && floor=$value ;;
+        esac
+    done <"$config"
+fi
+(( hours > 0 )) || exit 0
+
+battery() {
+    local b
+    for b in "$sysfs"/class/power_supply/*; do
+        [[ "$(cat "$b/type" 2>/dev/null)" == Battery && -r "$b/charge_counter" && -r "$b/charge_full" ]] &&
+            { printf '%s\n' "$b"; return 0; }
+    done
+    return 1
+}
+
+plugged() {
+    local s
+    for s in "$sysfs"/class/power_supply/*; do
+        case "$(cat "$s/type" 2>/dev/null)" in
+            USB|Mains|Wireless) [[ "$(cat "$s/online" 2>/dev/null)" == 1 ]] && return 0 ;;
+        esac
+    done
+    return 1
+}
+
+bat="$(battery)" || exit 0
+[[ -w "$rtc" ]] || exit 0
+read -r charge <"$bat/charge_counter" && read -r full <"$bat/charge_full" || exit 0
+(( full > 0 )) || exit 0
+
+case "${1:-}" in
+    pre)
+        rm -f -- "$state"
+        plugged && exit 0
+        # uAh per hour; 1%/h until a long sleep has been measured.
+        rate=$(( full / 100 ))
+        [[ -r "$rate_file" ]] && read -r learned <"$rate_file" && [[ "$learned" =~ ^[0-9]+$ ]] &&
+            (( learned > 0 )) && rate=$learned
+        left=$(( (charge - full * floor / 100) * 3600 / rate ))
+        secs=$(( hours * 3600 ))
+        (( left < secs )) && secs=$left
+        (( secs < 1800 )) && secs=1800
+        deadline=$(( $(now) + secs ))
+        # Relative: the PMIC RTC need not hold UTC.
+        echo 0 >"$rtc" && echo "+$secs" >"$rtc" || exit 0
+        mkdir -p -- "$(dirname -- "$state")"
+        printf '%s %s %s\n' "$(now)" "$charge" "$deadline" >"$state"
+        ;;
+    post)
+        [[ -r "$state" ]] || exit 0
+        read -r start start_charge deadline <"$state"
+        rm -f -- "$state"
+        t=$(now)
+        if ! plugged && (( t - start >= 1800 && start_charge > charge )); then
+            rate=$(( (start_charge - charge) * 3600 / (t - start) ))
+            [[ -r "$rate_file" ]] && read -r learned <"$rate_file" && [[ "$learned" =~ ^[0-9]+$ ]] &&
+                (( learned > 0 )) && rate=$(( (rate + learned) / 2 ))
+            mkdir -p -- "$(dirname -- "$rate_file")" && printf '%s\n' "$rate" >"$rate_file"
+        fi
+        if (( t < deadline - 60 )); then
+            echo 0 >"$rtc"
+        elif plugged; then
+            logger -t armada-sleep-guard "sleep deadline reached on external power; sleeping again"
+            "${ARMADA_SYSTEMD_RUN:-systemd-run}" --no-block --quiet --collect --on-active=10s \
+                systemctl suspend >/dev/null 2>&1
+        else
+            logger -t armada-sleep-guard "asleep $(( (t - start) / 60 )) min on battery; powering off"
+            "${ARMADA_SYSTEMCTL:-systemctl}" --no-block poweroff
+        fi
+        ;;
+esac
