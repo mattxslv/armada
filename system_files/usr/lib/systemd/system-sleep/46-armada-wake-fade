@@ -1,5 +1,5 @@
 #!/bin/bash
-# Wake brings the panel up from black over about a second instead of at full
+# Wake brings the panel up from black over about a third of a second, not at full
 # brightness at once. Before sleep (by then Steam's animation has gone
 # black) the level is saved and set to 0; the panel then resumes dark.
 #
@@ -49,7 +49,7 @@ case "${1:-}" in
     ramp)
         bl="$(panel)" || { rm -f -- "$target"; exit 0; }
         rm -f -- "$saved"
-        steps=${ARMADA_WAKE_FADE_STEPS:-30}
+        steps=${ARMADA_WAKE_FADE_STEPS:-10}
         for (( i = 1; i <= steps; i++ )); do
             read -r level <"$target" 2>/dev/null
             [[ "${level:-}" =~ ^[0-9]+$ ]] || break

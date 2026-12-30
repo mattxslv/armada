@@ -82,7 +82,7 @@ case "${1:-}" in
     fade-in)
         [[ -s "$saved" ]] || exit 0
         mkdir -p -- "$run" && : >"$stop"
-        steps=${ARMADA_WAKE_FADE_STEPS:-30}
+        steps=${ARMADA_WAKE_FADE_STEPS:-10}
         # The screen's curve and pace (46-armada-wake-fade).
         for (( i = 1; i < steps; i++ )); do
             scale "$(awk -v t="$i" -v n="$steps" 'BEGIN { x = t / n; print 1 - (1 - x) ^ 2 }')"
