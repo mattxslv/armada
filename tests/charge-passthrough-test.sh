@@ -59,4 +59,10 @@ rm "$bat/constant_charge_current"
 [[ "$(tool status)" == '{"supported": false, "enabled": false}' ]]
 ! tool enable 2>/dev/null
 
+# Reapplied every minute: the firmware rewrites the current while charging.
+unit="$ROOT/system_files/usr/lib/systemd/system/armada-charge-passthrough"
+grep -qx "ExecStart=/usr/libexec/armada/charge-passthrough apply" "$unit.service"
+grep -qx "OnUnitActiveSec=1min" "$unit.timer"
+grep -qx "systemctl enable armada-charge-passthrough.timer" "$ROOT/build_files/40-vendor-system-files.sh"
+
 printf 'charge passthrough test passed\n'

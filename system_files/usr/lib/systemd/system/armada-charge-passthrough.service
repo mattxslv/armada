@@ -1,0 +1,7 @@
+[Unit]
+Description=Reapply pass-through charging
+ConditionPathExists=/etc/armada/charging.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/armada/charge-passthrough apply

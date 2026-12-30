@@ -1,0 +1,12 @@
+[Unit]
+Description=Reapply pass-through charging
+# The charger firmware rewrites the charge current while it charges (step
+# charging) without a power_supply event, which would end pass-through.
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
