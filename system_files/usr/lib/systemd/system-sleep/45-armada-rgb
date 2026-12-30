@@ -2,6 +2,7 @@
 set -uo pipefail
 
 rgb=${ARMADA_RGB:-/usr/bin/armada-rgb}
+lights=${ARMADA_STICK_LIGHT_FADE:-/usr/libexec/armada/stick-light-fade}
 
 [[ "${2:-}" == suspend ]] || exit 0
 case "${1:-}" in
@@ -20,5 +21,14 @@ watcher=armada-rgb-brightness-watch.service
 [[ "$action" == sleep ]] && systemctl stop "$watcher"
 timeout 5 "$rgb" "$action" ||
     printf 'armada-rgb-sleep: armada-rgb %s failed\n' "$action" >&2
-[[ "$action" == wake ]] && systemctl start --no-block "$watcher"
+# Sysfs stick lights resume as they were left: blank them, and on wake rise
+# with the screen (stick-light-fade starts the watcher when done).
+if [[ "$action" == sleep ]]; then
+    "$lights" off
+elif [[ -s "${ARMADA_RUN_DIR:-/run/armada}/stick-lights" ]]; then
+    "${ARMADA_SYSTEMD_RUN:-systemd-run}" --no-block --quiet --collect --unit=armada-stick-light-fade-in \
+        "$lights" fade-in 2>/dev/null || systemctl start --no-block "$watcher"
+else
+    systemctl start --no-block "$watcher"
+fi
 exit 0

@@ -1,0 +1,12 @@
+[Unit]
+Description=Fade the stick lights with sleep and wake
+After=dbus.service systemd-logind.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/armada/stick-light-fade monitor
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

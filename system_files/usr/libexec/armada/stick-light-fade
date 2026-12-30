@@ -1,0 +1,96 @@
+#!/bin/bash
+# Fades sysfs stick lights (the Odin 3 family's per-LED channels) with sleep.
+# Their driver keeps the lights on until the kernel suspends, well after
+# Steam's sleep animation, and restores them at once on resume.
+#
+#   monitor   follow logind; on PrepareForSleep, fade out so the lights reach
+#             0 as Steam's animation ends (Steam asks to sleep ~1 s before)
+#   off       save the levels if not saved yet and blank (sleep pre hook)
+#   fade-in   rise to the saved levels on the screen's wake curve, then hand
+#             back to the brightness watcher (run from the post hook)
+set -uo pipefail
+
+sysfs=${ARMADA_SYSFS_ROOT:-/sys}
+run=${ARMADA_RUN_DIR:-/run/armada}
+saved=$run/stick-lights
+watcher=armada-rgb-brightness-watch.service
+nap=${ARMADA_SLEEP:-sleep}
+
+leds() {
+    local l
+    for l in "$sysfs"/class/leds/[lr]:[rgb][0-9]*; do
+        [[ -w "$l/brightness" ]] && printf '%s\n' "$l"
+    done
+}
+
+# A fade out still running when the pre hook blanks or the wake fade starts
+# must not write over them.
+stop=$run/stick-lights-stop
+
+# Saved levels: one "path level" per line; kept while every light is dark so
+# a second sleep without a lit wake keeps the real levels.
+save() {
+    local l v lit=0 out=""
+    for l in $(leds); do
+        read -r v <"$l/brightness" 2>/dev/null || continue
+        [[ "$v" =~ ^[0-9]+$ ]] || continue
+        (( v > 0 )) && lit=1
+        out+="$l $v"$'\n'
+    done
+    [[ -n "$out" ]] || return 1
+    (( lit )) || [[ ! -s "$saved" ]] || return 0
+    mkdir -p -- "$run" && printf '%s' "$out" >"$saved"
+}
+
+# Writes each saved level times $1 (0..1).
+scale() {
+    local l v
+    while read -r l v; do
+        awk -v v="$v" -v f="$1" 'BEGIN { print int(v * f + 0.5) }' >"$l/brightness" 2>/dev/null
+    done <"$saved"
+}
+
+fade_out() {
+    local steps=${ARMADA_LIGHT_FADE_OUT_STEPS:-12} i
+    "${ARMADA_SYSTEMCTL:-systemctl}" stop "$watcher" 2>/dev/null
+    save || return 0
+    "$nap" "${ARMADA_LIGHT_FADE_OUT_DELAY:-0.35}"
+    for (( i = steps - 1; i >= 0; i-- )); do
+        [[ -e "$stop" ]] && return 0
+        scale "$(awk -v i="$i" -v n="$steps" 'BEGIN { x = i / n; print x * x }')"
+        (( i )) && "$nap" "${ARMADA_LIGHT_FADE_OUT_STEP_SEC:-0.05}"
+    done
+}
+
+case "${1:-}" in
+    monitor)
+        # Line-buffered: stdio would hold the signal back in the pipe.
+        stdbuf -oL "${ARMADA_GDBUS:-gdbus}" monitor --system --dest org.freedesktop.login1 \
+            --object-path /org/freedesktop/login1 |
+            while read -r line; do
+                case "$line" in
+                    *"PrepareForSleep (true"*) rm -f -- "$stop"; fade_out & ;;
+                esac
+            done
+        ;;
+    off)
+        mkdir -p -- "$run" && : >"$stop"
+        # A fade out already saved the lit levels; the lights may be part way down.
+        [[ -s "$saved" ]] || save || exit 0
+        while read -r l _; do echo 0 >"$l/brightness" 2>/dev/null; done <"$saved"
+        ;;
+    fade-in)
+        [[ -s "$saved" ]] || exit 0
+        mkdir -p -- "$run" && : >"$stop"
+        steps=${ARMADA_WAKE_FADE_STEPS:-30}
+        # The screen's curve and pace (46-armada-wake-fade).
+        for (( i = 1; i < steps; i++ )); do
+            scale "$(awk -v t="$i" -v n="$steps" 'BEGIN { x = t / n; print 1 - (1 - x) ^ 2 }')"
+            "$nap" "${ARMADA_WAKE_FADE_STEP_SEC:-0.033}"
+        done
+        scale 1
+        rm -f -- "$saved"
+        "${ARMADA_SYSTEMCTL:-systemctl}" start --no-block "$watcher" 2>/dev/null
+        ;;
+esac
+exit 0
