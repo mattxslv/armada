@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-# Prints 2 while Steam's UI is the focused app, 1 while only its overlay is
-# up over a game, 0 while neither, one line per change. armada-powerd runs it as the session user (gamescope's
-# Xwayland only admits that user) to clock the SoC up for the UI.
+# Prints 2 while Steam's UI covers the screen, 1 while only its Quick Access
+# panel is up over a game, 0 while neither, one line per change. armada-powerd
+# runs it as the session user (gamescope's Xwayland only admits that user).
 #
-# Steam's UI shows either as the focused app (769: Home, Library, Settings)
-# or as an overlay window (STEAM_OVERLAY=1) over a game, which gamescope draws
-# while its _NET_WM_WINDOW_OPACITY is above 0 (absent means opaque).
+# Steam's UI shows either as the focused app (769) or as an overlay window
+# (STEAM_OVERLAY=1) over a game, drawn while _NET_WM_WINDOW_OPACITY is above 0
+# (absent means opaque). X reports Quick Access and the main menu alike; only
+# the visibility of Steam's QuickAccess page, read over the CEF debugger
+# (enabled by Decky), tells them apart.
 import ctypes
 import ctypes.util
+import json
 import os
 import select
 import sys
+import time
+import urllib.request
 
 STEAM_APPID = 769
 PROPERTY_CHANGE_MASK = 1 << 22
@@ -48,6 +53,66 @@ class XEvent(ctypes.Union):
     _fields_ = [("type", ctypes.c_int), ("pad", ctypes.c_long * 24)]
 
 
+class QuickAccess:
+    DEBUGGER = "http://localhost:8080/json"
+    HOOK = ("if (!window.__armadaQam) { window.__armadaQam = 1; document.addEventListener("
+            "'visibilitychange', () => console.debug('armada-qam:' + document.visibilityState)); }"
+            " document.visibilityState")
+
+    def __init__(self):
+        self.ws = None
+        self.visible = None
+        self.next_try = 0.0
+
+    def socket(self):
+        return self.ws.sock if self.ws else None
+
+    def call(self, ident, method, params=None):
+        self.ws.send(json.dumps({"id": ident, "method": method, "params": params or {}}))
+        while True:
+            reply = json.loads(self.ws.recv())
+            if reply.get("id") == ident:
+                return reply
+
+    def connect(self):
+        if self.ws or time.monotonic() < self.next_try:
+            return
+        self.next_try = time.monotonic() + 2
+        try:
+            import websocket
+            with urllib.request.urlopen(self.DEBUGGER, timeout=1) as reply:
+                pages = json.load(reply)
+            url = next(p["webSocketDebuggerUrl"] for p in pages if p.get("title", "").startswith("QuickAccess"))
+            self.ws = websocket.create_connection(url, timeout=2, suppress_origin=True)
+            # Runtime.enable replays old console messages before its reply
+            self.call(1, "Runtime.enable")
+            state = self.call(2, "Runtime.evaluate", {"expression": self.HOOK, "returnByValue": True})
+            self.visible = state["result"]["result"]["value"] == "visible"
+        except Exception:
+            self.close()
+
+    def read(self):
+        try:
+            message = json.loads(self.ws.recv())
+        except Exception:
+            self.close()
+            return
+        if message.get("method") == "Runtime.consoleAPICalled":
+            for arg in message["params"].get("args", []):
+                value = str(arg.get("value", ""))
+                if value.startswith("armada-qam:"):
+                    self.visible = value == "armada-qam:visible"
+
+    def close(self):
+        if self.ws:
+            try:
+                self.ws.close()
+            except Exception:
+                pass
+        self.ws = None
+        self.visible = None
+
+
 def main():
     display = X.XOpenDisplay((sys.argv[1] if len(sys.argv) > 1 else os.environ.get("DISPLAY", ":0")).encode())
     if not display:
@@ -80,16 +145,23 @@ def main():
             X.XFree(kids)
         return windows
 
-    def ui_visible():
-        if cardinal(root, "GAMESCOPE_FOCUSED_APP") == STEAM_APPID:
-            return 2
+    qam = QuickAccess()
+
+    def steam_ui_up():
+        shown = cardinal(root, "GAMESCOPE_FOCUSED_APP") == STEAM_APPID
         for window in children():
             if window not in watched:
                 watched.add(window)
                 X.XSelectInput(display, window, PROPERTY_CHANGE_MASK)
             if cardinal(window, "STEAM_OVERLAY") == 1 and cardinal(window, "_NET_WM_WINDOW_OPACITY") != 0:
-                return 1
-        return 0
+                shown = True
+        return shown
+
+    def ui_visible():
+        if not steam_ui_up():
+            return 0
+        qam.connect()
+        return 1 if qam.visible else 2
 
     X.XSelectInput(display, root, PROPERTY_CHANGE_MASK | SUBSTRUCTURE_NOTIFY_MASK)
     fd = X.XConnectionNumber(display)
@@ -103,7 +175,13 @@ def main():
         X.XFlush(display)
         # When gamescope exits, Xlib's I/O error handler ends the process.
         while not X.XPending(display):
-            select.select([fd], [], [])
+            sockets = [fd] + ([qam.socket()] if qam.socket() else [])
+            ready, _, _ = select.select(sockets, [], [], None if qam.socket() or not shown else 2)
+            if qam.socket() and qam.socket() in ready:
+                qam.read()
+                break
+            if not ready:
+                break
         while X.XPending(display):
             X.XNextEvent(display, ctypes.byref(event))
 
