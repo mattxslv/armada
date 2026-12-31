@@ -24,7 +24,7 @@ async function register(deviceId: string) {
     },
     "../backend": { getDeviceId: async () => deviceId },
     "./DeviceDrawing": { DeviceDrawing: "DeviceDrawing" },
-    "./devices": { deviceDrawings: { "ayn-odin-3": "<svg/>" } },
+    "./devices": { deviceDrawings: { "ayn-odin-3-portal": "<svg/>" } },
   }, {
     window: { SP_JSX },
     document: { styleSheets: [] },
@@ -35,13 +35,13 @@ async function register(deviceId: string) {
 }
 
 test("replaces Steam's drawing, not the component that picks one", async () => {
-  const { SP_JSX } = await register("ayn-odin-3");
+  const { SP_JSX } = await register("ayn-odin-3-portal");
   assert.notEqual(SP_JSX.jsx(testDrawing, {}).type, testDrawing);
   assert.equal(SP_JSX.jsx(chooser, {}).type, chooser);
 });
 
 test("a failing replacement leaves Steam's element in place", async () => {
-  const { SP_JSX, warnings } = await register("ayn-odin-3");
+  const { SP_JSX, warnings } = await register("ayn-odin-3-portal");
   assert.equal(SP_JSX.jsx(launchDrawing, null).type, launchDrawing);
   assert.equal(SP_JSX.jsxs(launchDrawing, null).type, launchDrawing);
   assert.equal(warnings.length, 1);
@@ -53,7 +53,7 @@ test("devices without a drawing leave Steam unpatched", async () => {
 });
 
 test("unregistering restores Steam's renderer", async () => {
-  const { SP_JSX, element, unregister } = await register("ayn-odin-3");
+  const { SP_JSX, element, unregister } = await register("ayn-odin-3-portal");
   unregister();
   assert.equal(SP_JSX.jsx, element);
   assert.equal(SP_JSX.jsxs, element);
