@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Prints 1 while Steam's own UI is on screen in gamescope, 0 while it is not,
-# one line per change. armada-powerd runs it as the session user (gamescope's
+# Prints 2 while Steam's UI is the focused app, 1 while only its overlay is
+# up over a game, 0 while neither, one line per change. armada-powerd runs it as the session user (gamescope's
 # Xwayland only admits that user) to clock the SoC up for the UI.
 #
 # Steam's UI shows either as the focused app (769: Home, Library, Settings)
@@ -82,14 +82,14 @@ def main():
 
     def ui_visible():
         if cardinal(root, "GAMESCOPE_FOCUSED_APP") == STEAM_APPID:
-            return True
+            return 2
         for window in children():
             if window not in watched:
                 watched.add(window)
                 X.XSelectInput(display, window, PROPERTY_CHANGE_MASK)
             if cardinal(window, "STEAM_OVERLAY") == 1 and cardinal(window, "_NET_WM_WINDOW_OPACITY") != 0:
-                return True
-        return False
+                return 1
+        return 0
 
     X.XSelectInput(display, root, PROPERTY_CHANGE_MASK | SUBSTRUCTURE_NOTIFY_MASK)
     fd = X.XConnectionNumber(display)

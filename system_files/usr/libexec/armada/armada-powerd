@@ -413,7 +413,7 @@ class ArmadaPower:
         self.scx_spec = None
         self.scx_failed = None
         self.scx_warned = set()
-        self.ui_boost = False
+        self.ui_boost = 0
         self.ui_watch = None
         self.ui_watch_retry = 0.0
         self.ui_watch_uid = None
@@ -741,9 +741,9 @@ class ArmadaPower:
                 data = os.read(fd, 256)
             except OSError:
                 data = b""
-        states = [c for c in data.decode(errors="ignore") if c in "01"]
+        states = [c for c in data.decode(errors="ignore") if c in "012"]
         if states:
-            self.set_ui_boost(states[-1] == "1")
+            self.set_ui_boost(int(states[-1]))
             return True
         self.stop_ui_watch(from_watch=True)
         return False
@@ -766,15 +766,17 @@ class ArmadaPower:
         # quick deaths (no display yet, gamescope restarting) back off
         if time.monotonic() - started < 10:
             self.ui_watch_retry = time.monotonic() + 30
-        self.set_ui_boost(False)
+        self.set_ui_boost(0)
 
-    def set_ui_boost(self, on):
-        if on == self.ui_boost:
+    def set_ui_boost(self, level):
+        # 0: no Steam UI, 1: its overlay over a game (game stays visible),
+        # 2: Steam's UI focused (game hidden behind it)
+        if level == self.ui_boost:
             return
-        self.ui_boost = on
-        print(f"armada-powerd: steam ui {'shown' if on else 'hidden'}, ui boost {'on' if on else 'off'}",
-              file=sys.stderr)
-        self.pause_game_render(on)
+        self.ui_boost = level
+        print(f"armada-powerd: steam ui {('hidden', 'overlay', 'focused')[level]}, "
+              f"ui boost {'on' if level else 'off'}", file=sys.stderr)
+        self.pause_game_render(level == 2)
         if not self.suspended:
             self.apply_profile()
 
