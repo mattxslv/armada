@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import configparser
+import ctypes
 import math
 import os
 import shutil
@@ -34,6 +35,84 @@ GAME_MODE_DESKTOPS = {"gamescope"}
 MODES = ("game", "desktop")
 PROFILES = ["eco", "balanced", "performance"]
 UI_WATCH = os.environ.get("ARMADA_UI_WATCH", "/usr/libexec/armada/armada-ui-watch")
+# Threads that feed a game's GPU work (DXVK, VKD3D-Proton). Pausing only these
+# stalls its rendering while its audio threads keep playing.
+RENDER_THREADS = ("dxvk-cs", "dxvk-submit", "dxvk-queue", "dxvk-frame", "vkd3d_queue", "vkd3d_fence")
+PTRACE_DETACH = 17
+PTRACE_SEIZE = 0x4206
+PTRACE_INTERRUPT = 0x4207
+PTRACE_EVENT_STOP = 128
+WNOHANG = 1
+WALL = 0x40000000
+
+
+class RenderPause:
+    # ptrace-stops single threads; SIGSTOP would stop the whole game, audio
+    # included. If powerd dies the kernel detaches and the threads run on.
+    def __init__(self):
+        self.libc = ctypes.CDLL(None, use_errno=True)
+        self.libc.ptrace.argtypes = [ctypes.c_long, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
+        self.libc.ptrace.restype = ctypes.c_long
+        self.libc.waitpid.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.c_int]
+        self.libc.waitpid.restype = ctypes.c_int
+        self.stopped = {}
+
+    def render_threads(self, uid):
+        found = []
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                if os.stat(f"/proc/{pid}").st_uid != uid:
+                    continue
+                tids = os.listdir(f"/proc/{pid}/task")
+            except OSError:
+                continue
+            for tid in tids:
+                comm = read_text(Path(f"/proc/{pid}/task/{tid}/comm"))
+                if comm.startswith(RENDER_THREADS):
+                    found.append(int(tid))
+        return found
+
+    def pause(self, uid):
+        for tid in self.render_threads(uid):
+            if tid in self.stopped:
+                continue
+            if self.libc.ptrace(PTRACE_SEIZE, tid, None, None) != 0:
+                continue
+            self.libc.ptrace(PTRACE_INTERRUPT, tid, None, None)
+            self.stopped[tid] = 0
+        return len(self.stopped)
+
+    def collect(self, tid, deadline):
+        # a signal that arrived while stopped is handed back on detach
+        status = ctypes.c_int()
+        while True:
+            got = self.libc.waitpid(tid, ctypes.byref(status), WALL | WNOHANG)
+            if got == tid:
+                value = status.value
+                if (value & 0xFF) == 0x7F:
+                    sig = (value >> 8) & 0xFF
+                    if (value >> 16) != PTRACE_EVENT_STOP and sig != signal.SIGTRAP:
+                        self.stopped[tid] = sig
+                    return True
+                return False
+            if got < 0:
+                return False
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.002)
+
+    def resume(self):
+        deadline = time.monotonic() + 0.5
+        for tid in list(self.stopped):
+            self.collect(tid, deadline)
+            if self.libc.ptrace(PTRACE_DETACH, tid, None, ctypes.c_void_p(self.stopped[tid] or None)) != 0:
+                # not in its stop yet: stop it again and detach from that stop
+                self.libc.ptrace(PTRACE_INTERRUPT, tid, None, None)
+                if self.collect(tid, time.monotonic() + 0.2):
+                    self.libc.ptrace(PTRACE_DETACH, tid, None, ctypes.c_void_p(self.stopped[tid] or None))
+            del self.stopped[tid]
 PPD_NAME = "org.freedesktop.UPower.PowerProfiles"
 PPD_PATH = "/org/freedesktop/UPower/PowerProfiles"
 # Plasma labels and cycles profiles by the power-profiles-daemon names.
@@ -337,6 +416,8 @@ class ArmadaPower:
         self.ui_boost = False
         self.ui_watch = None
         self.ui_watch_retry = 0.0
+        self.ui_watch_uid = None
+        self.render_pause = None
         self.load_config()
         self.mode_profiles = {mode: self.default_profile for mode in MODES}
         self.discover()
@@ -496,6 +577,7 @@ class ArmadaPower:
             "ui_boost_governor": parser.get("ui_boost", "cpu_governor", fallback="schedutil").strip(),
             "ui_boost_cpu_min": clamp(parser.getfloat("ui_boost", "cpu_min", fallback=0.4), 0.0, 1.0),
             "ui_boost_gpu_min_mhz": max(parser.getint("ui_boost", "gpu_min_mhz", fallback=525), 0),
+            "ui_pause_game_render": parser.getboolean("ui_boost", "pause_game_render", fallback=True),
         }
         return (default_profile, underclock_config, fan_curves, profile_config,
                 fan_config, suspend_config, system_config)
@@ -638,6 +720,7 @@ class ArmadaPower:
             return
         try:
             owner = os.stat(f"/proc/{pids[0]}")
+            self.ui_watch_uid = owner.st_uid
             child = subprocess.Popen(
                 [UI_WATCH, self.env.get("ARMADA_UI_DISPLAY", ":0")],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
@@ -691,8 +774,22 @@ class ArmadaPower:
         self.ui_boost = on
         print(f"armada-powerd: steam ui {'shown' if on else 'hidden'}, ui boost {'on' if on else 'off'}",
               file=sys.stderr)
+        self.pause_game_render(on)
         if not self.suspended:
             self.apply_profile()
+
+    def pause_game_render(self, on):
+        try:
+            if on and self.system_config.get("ui_pause_game_render") and self.ui_watch_uid is not None:
+                self.render_pause = self.render_pause or RenderPause()
+                count = self.render_pause.pause(self.ui_watch_uid)
+                if count:
+                    print(f"armada-powerd: paused {count} game render threads", file=sys.stderr)
+            elif not on and self.render_pause and self.render_pause.stopped:
+                self.render_pause.resume()
+                print("armada-powerd: resumed game render threads", file=sys.stderr)
+        except Exception as exc:
+            print(f"armada-powerd: render pause failed: {exc}", file=sys.stderr)
 
     def perf_tick(self):
         self.ensure_ui_watch()
