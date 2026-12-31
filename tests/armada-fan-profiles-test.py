@@ -69,6 +69,18 @@ class FanProfilesTest(unittest.TestCase):
         daemon.perf_tick = lambda: None
         return daemon
 
+    def test_suspend_fan_never_louder_than_awake_unless_critical(self):
+        daemon = self.daemon()
+        daemon.suspend_awake_pwm = 72
+        self.assertEqual(daemon.suspend_target_pwm(66), 72)
+        self.assertEqual(daemon.suspend_target_pwm(50), 0)
+        self.assertEqual(daemon.suspend_target_pwm(80), 128)
+        self.assertEqual(daemon.suspend_target_pwm(0), 128)
+        daemon.suspend_awake_pwm = 0
+        self.assertEqual(daemon.suspend_target_pwm(60), daemon.fan_config["min_pwm"])
+        daemon.suspend_awake_pwm = 200
+        self.assertEqual(daemon.suspend_target_pwm(60), 128)
+
     def test_plugin_capability_and_daemon_discovery_share_the_same_pwm_control(self):
         root = Path(self.work.name) / "hwmon"
         root.mkdir()
