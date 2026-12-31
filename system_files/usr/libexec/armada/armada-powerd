@@ -33,6 +33,7 @@ LOGIN1_SEAT_PATH = "/org/freedesktop/login1/seat/seat0"
 GAME_MODE_DESKTOPS = {"gamescope"}
 MODES = ("game", "desktop")
 PROFILES = ["eco", "balanced", "performance"]
+UI_WATCH = os.environ.get("ARMADA_UI_WATCH", "/usr/libexec/armada/armada-ui-watch")
 PPD_NAME = "org.freedesktop.UPower.PowerProfiles"
 PPD_PATH = "/org/freedesktop/UPower/PowerProfiles"
 # Plasma labels and cycles profiles by the power-profiles-daemon names.
@@ -333,6 +334,9 @@ class ArmadaPower:
         self.scx_spec = None
         self.scx_failed = None
         self.scx_warned = set()
+        self.ui_boost = False
+        self.ui_watch = None
+        self.ui_watch_retry = 0.0
         self.load_config()
         self.mode_profiles = {mode: self.default_profile for mode in MODES}
         self.discover()
@@ -488,6 +492,10 @@ class ArmadaPower:
         system_config = {
             "irq_cores": parser.get("system", "irq_cores", fallback="auto").strip(),
             "governor_tunables": parse_governor_tunables(parser),
+            "ui_boost": parser.getboolean("ui_boost", "enabled", fallback=True),
+            "ui_boost_governor": parser.get("ui_boost", "cpu_governor", fallback="schedutil").strip(),
+            "ui_boost_cpu_min": clamp(parser.getfloat("ui_boost", "cpu_min", fallback=0.4), 0.0, 1.0),
+            "ui_boost_gpu_min_mhz": max(parser.getint("ui_boost", "gpu_min_mhz", fallback=525), 0),
         }
         return (default_profile, underclock_config, fan_curves, profile_config,
                 fan_config, suspend_config, system_config)
@@ -620,7 +628,74 @@ class ArmadaPower:
             print(f"armada-powerd: scx start failed: {exc}", file=sys.stderr)
             self.scx_failed = (spec, time.monotonic() + 60)
 
+    def ensure_ui_watch(self):
+        # Game Mode's Xwayland admits only the session user, so the watcher
+        # runs as gamescope's owner and reports over a pipe.
+        if self.ui_watch or not self.system_config.get("ui_boost") or time.monotonic() < self.ui_watch_retry:
+            return
+        pids = armada_perf.gamescope_pids()
+        if not pids or not os.path.exists(UI_WATCH):
+            return
+        try:
+            owner = os.stat(f"/proc/{pids[0]}")
+            child = subprocess.Popen(
+                [UI_WATCH, self.env.get("ARMADA_UI_DISPLAY", ":0")],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                user=owner.st_uid, group=owner.st_gid, extra_groups=[],
+                env={"PATH": "/usr/bin:/bin"}, cwd="/")
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"armada-powerd: ui watch start failed: {exc}", file=sys.stderr)
+            self.ui_watch_retry = time.monotonic() + 30
+            return
+        source = GLib.io_add_watch(child.stdout.fileno(), GLib.PRIORITY_DEFAULT,
+                                   GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.ui_watch_event)
+        self.ui_watch = (child, time.monotonic(), source)
+
+    def ui_watch_event(self, fd, condition):
+        data = b""
+        if condition & GLib.IO_IN:
+            try:
+                data = os.read(fd, 256)
+            except OSError:
+                data = b""
+        states = [c for c in data.decode(errors="ignore") if c in "01"]
+        if states:
+            self.set_ui_boost(states[-1] == "1")
+            return True
+        self.stop_ui_watch(from_watch=True)
+        return False
+
+    def stop_ui_watch(self, from_watch=False):
+        if not self.ui_watch:
+            return
+        child, started, source = self.ui_watch
+        self.ui_watch = None
+        if not from_watch:
+            GLib.source_remove(source)
+        if child.poll() is None:
+            child.terminate()
+        try:
+            child.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+        child.stdout.close()
+        # quick deaths (no display yet, gamescope restarting) back off
+        if time.monotonic() - started < 10:
+            self.ui_watch_retry = time.monotonic() + 30
+        self.set_ui_boost(False)
+
+    def set_ui_boost(self, on):
+        if on == self.ui_boost:
+            return
+        self.ui_boost = on
+        print(f"armada-powerd: steam ui {'shown' if on else 'hidden'}, ui boost {'on' if on else 'off'}",
+              file=sys.stderr)
+        if not self.suspended:
+            self.apply_profile()
+
     def perf_tick(self):
+        self.ensure_ui_watch()
         try:
             values = armada_perf.effective_state(armada_perf.read_state())
             armada_perf.apply_gamescope(values)
@@ -790,12 +865,25 @@ class ArmadaPower:
         for target, value in failed:
             write_text(target, value)
 
+    def ui_boosting(self):
+        return bool(self.ui_boost and not self.suspended and self.system_config.get("ui_boost"))
+
     def apply_profile(self):
         self.sync_fan_settings()
         settings = self.profile_settings()
+        boost = self.ui_boosting()
         for policy in self.cpu_policies:
             freqs = self.cpu_available_freqs(policy)
             if not freqs:
+                continue
+            if boost:
+                # Steam's UI: stock clocks, a governor that reacts within a
+                # frame, and a floor so a scroll's first frames are not drawn
+                # while the clocks are still climbing from idle.
+                self.write_governor(policy, self.system_config["ui_boost_governor"])
+                write_text(policy / "scaling_max_freq", freqs[-1])
+                floor = self.choose_at_most(freqs, int(freqs[-1] * self.system_config["ui_boost_cpu_min"]))
+                write_text(policy / "scaling_min_freq", floor)
                 continue
             self.write_governor(policy, settings["cpu_governor"])
             write_text(policy / "scaling_min_freq", freqs[0])
@@ -902,6 +990,10 @@ class ArmadaPower:
         if not freqs:
             return
         min_freq, max_freq = self.resolved_gpu_auto_limits()
+        if self.ui_boosting():
+            max_freq = self.gpu_stock_max(freqs)
+            floor = self.mhz_ceiling(self.system_config["ui_boost_gpu_min_mhz"], 1_000_000)
+            min_freq = min(max(min_freq, self.choose_at_most(freqs, floor)), max_freq)
         write_text(self.gpu / "governor", "simple_ondemand")
         write_text(self.gpu / "min_freq", freqs[0])
         write_text(self.gpu / "max_freq", max_freq)
@@ -1509,6 +1601,7 @@ def main():
     def stop(_signum, _frame):
         power.fan_safe()
         power.stop_scx()
+        power.stop_ui_watch()
         loop.quit()
 
     for sig in (signal.SIGINT, signal.SIGTERM):

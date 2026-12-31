@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# Prints 1 while Steam's own UI is on screen in gamescope, 0 while it is not,
+# one line per change. armada-powerd runs it as the session user (gamescope's
+# Xwayland only admits that user) to clock the SoC up for the UI.
+#
+# Steam's UI shows either as the focused app (769: Home, Library, Settings)
+# or as an overlay window (STEAM_OVERLAY=1) over a game, which gamescope draws
+# while its _NET_WM_WINDOW_OPACITY is above 0 (absent means opaque).
+import ctypes
+import ctypes.util
+import os
+import select
+import sys
+
+STEAM_APPID = 769
+PROPERTY_CHANGE_MASK = 1 << 22
+SUBSTRUCTURE_NOTIFY_MASK = 1 << 19
+
+ul = ctypes.c_ulong
+X = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+X.XOpenDisplay.restype = ctypes.c_void_p
+X.XOpenDisplay.argtypes = [ctypes.c_char_p]
+X.XDefaultRootWindow.restype = ul
+X.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+X.XInternAtom.restype = ul
+X.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+X.XQueryTree.argtypes = [ctypes.c_void_p, ul, ctypes.POINTER(ul), ctypes.POINTER(ul),
+                         ctypes.POINTER(ctypes.POINTER(ul)), ctypes.POINTER(ctypes.c_uint)]
+X.XGetWindowProperty.argtypes = [ctypes.c_void_p, ul, ul, ctypes.c_long, ctypes.c_long,
+                                 ctypes.c_int, ul, ctypes.POINTER(ul), ctypes.POINTER(ctypes.c_int),
+                                 ctypes.POINTER(ul), ctypes.POINTER(ul),
+                                 ctypes.POINTER(ctypes.c_void_p)]
+X.XSelectInput.argtypes = [ctypes.c_void_p, ul, ctypes.c_long]
+X.XFree.argtypes = [ctypes.c_void_p]
+X.XPending.argtypes = [ctypes.c_void_p]
+X.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+X.XConnectionNumber.argtypes = [ctypes.c_void_p]
+X.XFlush.argtypes = [ctypes.c_void_p]
+X.XSetErrorHandler.restype = ctypes.c_void_p
+X.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+
+# A window that goes away between the tree query and the property read raises
+# BadWindow; the default handler would exit.
+ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda d, e: 0)
+
+
+class XEvent(ctypes.Union):
+    _fields_ = [("type", ctypes.c_int), ("pad", ctypes.c_long * 24)]
+
+
+def main():
+    display = X.XOpenDisplay((sys.argv[1] if len(sys.argv) > 1 else os.environ.get("DISPLAY", ":0")).encode())
+    if not display:
+        sys.exit("armada-ui-watch: cannot open display")
+    X.XSetErrorHandler(ERROR_HANDLER)
+    root = X.XDefaultRootWindow(display)
+    atom = {name: X.XInternAtom(display, name.encode(), 0)
+            for name in ("GAMESCOPE_FOCUSED_APP", "STEAM_OVERLAY", "_NET_WM_WINDOW_OPACITY")}
+    watched = set()
+
+    def cardinal(window, name):
+        kind, fmt, count, after = ul(), ctypes.c_int(), ul(), ul()
+        data = ctypes.c_void_p()
+        if X.XGetWindowProperty(display, window, atom[name], 0, 1, 0, 0, ctypes.byref(kind),
+                                ctypes.byref(fmt), ctypes.byref(count), ctypes.byref(after),
+                                ctypes.byref(data)) or not data.value:
+            return None
+        value = ctypes.cast(data, ctypes.POINTER(ul))[0] & 0xFFFFFFFF if count.value else None
+        X.XFree(data)
+        return value
+
+    def children():
+        parent, top = ul(), ul()
+        kids, count = ctypes.POINTER(ul)(), ctypes.c_uint()
+        if not X.XQueryTree(display, root, ctypes.byref(top), ctypes.byref(parent),
+                            ctypes.byref(kids), ctypes.byref(count)):
+            return []
+        windows = [kids[i] for i in range(count.value)]
+        if kids:
+            X.XFree(kids)
+        return windows
+
+    def ui_visible():
+        if cardinal(root, "GAMESCOPE_FOCUSED_APP") == STEAM_APPID:
+            return True
+        for window in children():
+            if window not in watched:
+                watched.add(window)
+                X.XSelectInput(display, window, PROPERTY_CHANGE_MASK)
+            if cardinal(window, "STEAM_OVERLAY") == 1 and cardinal(window, "_NET_WM_WINDOW_OPACITY") != 0:
+                return True
+        return False
+
+    X.XSelectInput(display, root, PROPERTY_CHANGE_MASK | SUBSTRUCTURE_NOTIFY_MASK)
+    fd = X.XConnectionNumber(display)
+    event = XEvent()
+    shown = None
+    while True:
+        state = ui_visible()
+        if state != shown:
+            shown = state
+            print(int(state), flush=True)
+        X.XFlush(display)
+        # When gamescope exits, Xlib's I/O error handler ends the process.
+        while not X.XPending(display):
+            select.select([fd], [], [])
+        while X.XPending(display):
+            X.XNextEvent(display, ctypes.byref(event))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
