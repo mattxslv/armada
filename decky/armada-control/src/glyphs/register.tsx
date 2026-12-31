@@ -23,12 +23,29 @@ function findOutlineClass() {
   return undefined;
 }
 
+// "viewBox" keeps the test drawing off the component that picks a drawing per
+// controller type, which passes the same props on.
+const TEST_MARKERS = ["touchpadLeftTouchPressure", "highlightL4Grip", "viewBox"];
+const LAUNCH_MARKERS = ["ThumbstickMoveAnimation", "highlightAButton"];
+// The outline's stylesheet can also arrive late; it is read again at most this often.
+const OUTLINE_RETRY_MS = 5000;
+
 function patchDrawings(svg: string) {
-  // "viewBox" keeps this off the component that picks a drawing per controller
-  // type, which passes the same props on.
-  const testDrawing = findComponent("touchpadLeftTouchPressure", "highlightL4Grip", "viewBox");
-  const launchDrawing = findComponent("ThumbstickMoveAnimation", "highlightAButton");
-  const outlineClass = findOutlineClass();
+  // Steam loads these screens' code on first use, so a plugin (re)loaded
+  // before then finds none of them up front. Components not found then are
+  // recognised as they first render; each new component is read once.
+  let testDrawing: unknown = findComponent(...TEST_MARKERS);
+  let launchDrawing: unknown = findComponent(...LAUNCH_MARKERS);
+  let outlineClass = findOutlineClass();
+  let outlineLookup = Date.now();
+  const seen = new WeakSet<Function>();
+  const recognise = (type: unknown) => {
+    if (typeof type !== "function" || seen.has(type)) return;
+    seen.add(type);
+    const source = type.toString();
+    if (!testDrawing && TEST_MARKERS.every((marker) => source.includes(marker))) testDrawing = type;
+    if (!launchDrawing && LAUNCH_MARKERS.every((marker) => source.includes(marker))) launchDrawing = type;
+  };
 
   // Steam's handheld drawing only gets the D-pad as a whole, so the directions
   // are read from its controller store.
@@ -49,6 +66,11 @@ function patchDrawings(svg: string) {
 
   const replace = (args: any[]) => {
     const [type, props] = args;
+    if (!testDrawing || !launchDrawing) recognise(type);
+    if (!outlineClass && Date.now() - outlineLookup >= OUTLINE_RETRY_MS) {
+      outlineLookup = Date.now();
+      outlineClass = findOutlineClass();
+    }
     if (testDrawing && type === testDrawing) {
       args[0] = TestDrawing;
     } else if (launchDrawing && type === launchDrawing
