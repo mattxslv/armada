@@ -116,6 +116,9 @@ powerbutton_sleep_mute() {
     { read -r ok <"$SUSPEND_STATS/success" && read -r fail <"$SUSPEND_STATS/fail"; } 2>/dev/null || return 0
     (
         exec 3<&-
+        # A second press during a fade would save the faded volume (0) and
+        # restore that.
+        exec 9>"$USER_RUNTIME_DIR/armada-powerbutton-fade.lock" && flock -n 9 || exit 0
         powerbutton_fade_out "$sink" || exit 0
         # Until the sleep starts (a real one moves suspend_stats, a hybrid one
         # starts fake suspend) and then until fake suspend ends.
