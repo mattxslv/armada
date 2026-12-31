@@ -894,6 +894,10 @@ class ArmadaPower:
         return int(freqs[-1] * settings["cpu_max"])
 
     def profile_settings(self):
+        # Steam holds a download handle while it finishes downloads with the
+        # screen off before sleeping; nobody is playing, so run quietly.
+        if getattr(self, "download_handles", None) and "eco" in self.profile_config:
+            return self.profile_config["eco"]
         return self.profile_config.get(self.profile, self.profile_config["balanced"])
 
     def active_fan_curve(self):
@@ -1538,6 +1542,8 @@ class ArmadaPower:
         )
         print(f"armada-powerd: download mode handle for {identifier}", file=sys.stderr)
         invocation.return_value_with_unix_fd_list(GLib.Variant("(h)", (0,)), fds)
+        if not self.suspended:
+            self.apply_profile()
 
     def download_handle_closed(self, fd, _condition, identifier):
         os.close(fd)
@@ -1547,6 +1553,8 @@ class ArmadaPower:
         else:
             self.download_handles.pop(identifier, None)
         print(f"armada-powerd: download mode handle for {identifier} closed", file=sys.stderr)
+        if not self.suspended:
+            self.apply_profile()
         return False
 
     def handle_method_call(self, _conn, _sender, _path, iface, method, params, invocation):
